@@ -1,0 +1,22 @@
+# deps
+node_modules
+
+# env
+.env
+backend/.env
+
+# build outputs
+builds
+backend/ui/dist
+frontend/.output
+frontend/.nuxt
+
+# pocketbase data
+backend/pb_data
+
+# logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
