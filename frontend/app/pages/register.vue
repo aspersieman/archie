@@ -1,25 +1,59 @@
 <template>
-  <div class="flex min-h-dvh flex-col items-center justify-center gap-6 p-4">
-    <div class="text-center">
-      <div class="text-4xl">📚</div>
-      <h1 class="mt-2 text-2xl font-bold tracking-tight">Archie</h1>
-      <p class="text-muted mt-1 text-sm">Your links, right where you left them.</p>
-    </div>
-    <UAuthForm
-      :schema="schema"
-      title="Create an account"
-      :fields="fields"
-      :loading-auto="true"
-      :submit="{ size: 'lg', label: 'Create account' }"
-      class="w-full max-w-sm"
-      icon="i-lucide-book-marked"
-      @submit="onSubmit"
+  <div class="flex min-h-dvh">
+    <div
+      class="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-[#10213f] p-10 text-white lg:flex"
     >
-      <template #footer>
-        Already have an account?
-        <ULink to="/login" class="text-primary font-medium">Log in</ULink>.
-      </template>
-    </UAuthForm>
+      <div class="absolute inset-0 opacity-20">
+        <div class="absolute -top-24 -right-24 h-72 w-72 rounded-full bg-orange-400/40 blur-3xl" />
+        <div class="absolute -bottom-24 -left-24 h-80 w-80 rounded-full bg-sky-400/20 blur-3xl" />
+      </div>
+      <div class="relative z-10">
+        <img src="/logo.png" alt="Archie" class="h-14 w-auto" />
+      </div>
+      <div class="relative z-10 flex flex-1 items-center justify-center py-8">
+        <img
+          src="/splash.png"
+          alt="Archie"
+          class="max-h-[70vh] w-full max-w-xl object-contain drop-shadow-2xl"
+        />
+      </div>
+      <div class="relative z-10 max-w-md">
+        <p class="text-lg font-semibold tracking-tight">Your links, always within reach.</p>
+        <p class="mt-2 text-sm text-white/70">A cozy home screen for the sites you use every day.</p>
+      </div>
+    </div>
+
+    <div
+      class="flex w-full flex-col items-center justify-center bg-neutral-50 px-6 py-10 dark:bg-neutral-950 lg:w-1/2"
+    >
+      <div class="w-full max-w-md">
+        <div class="mb-8 text-center lg:text-left">
+          <img src="/logo.png" alt="Archie" class="mx-auto h-16 w-auto lg:hidden" />
+          <h1 class="mt-6 text-3xl font-semibold tracking-tight text-neutral-900 dark:text-white">
+            Create your account
+          </h1>
+          <p class="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
+            Set up Archie to keep your favorite links close.
+          </p>
+        </div>
+
+        <UAuthForm
+          :schema="schema"
+          title=" "
+          description=" "
+          :fields="fields"
+          :loading-auto="true"
+          :submit="{ size: 'lg', label: 'Create account' }"
+          class="w-full"
+          @submit="onSubmit"
+        >
+          <template #footer>
+            Already have an account?
+            <ULink to="/login" class="text-primary font-semibold">Log in</ULink>.
+          </template>
+        </UAuthForm>
+      </div>
+    </div>
   </div>
 </template>
 

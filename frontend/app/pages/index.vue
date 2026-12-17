@@ -1,15 +1,15 @@
 <template>
   <div class="min-h-dvh bg-neutral-50 dark:bg-neutral-950">
     <header
-      class="border-dimmed sticky top-0 z-30 flex h-14 items-center justify-between border-b bg-white/80 px-4 backdrop-blur-md dark:bg-neutral-900/80"
+      class="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-[#1d355a] bg-[#10213f] px-4 shadow-sm sm:px-6"
     >
       <div class="flex items-center gap-2">
-        <img src="/banner.png" class="h-12"/>
+        <img src="/banner.png" alt="Archie" class="h-10 w-auto object-contain sm:h-11" />
       </div>
       <div class="flex items-center gap-1">
         <UButton
           variant="ghost"
-          color="neutral"
+          class="text-white/90 hover:bg-white/10 hover:text-white"
           icon="i-lucide-plus"
           label="Add link"
           @click="openCreate"
@@ -17,7 +17,7 @@
         <UDropdownMenu :items="userMenuItems">
           <UButton
             variant="ghost"
-            color="neutral"
+            class="text-white/90 hover:bg-white/10 hover:text-white"
             icon="i-lucide-circle-user-round"
             aria-label="Account menu"
           />
