@@ -342,8 +342,23 @@ async function remove(link: LinksRecord) {
   if (confirm(`Remove "${link.title}"?`)) await deleteLink(link.id)
 }
 
+let pollTimer: ReturnType<typeof setInterval> | null = null
+
 onMounted(() => {
   fetchLinks()
+
+  // Poll so backend monitor results (and up -> down transitions) are picked up
+  // while the app is open, including when installed as a PWA.
+  pollTimer = setInterval(() => {
+    if (document.visibilityState === 'visible' && user.value) fetchLinks()
+  }, 30000)
+})
+
+onBeforeUnmount(() => {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
 })
 
 // Keep the list fresh when returning to the tab (status updates, other edits).

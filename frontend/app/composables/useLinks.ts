@@ -1,8 +1,9 @@
-import type { LinksRecord, RecordModel } from '@@/types/pocketbase'
+import type { LinksRecord } from '@@/types/pocketbase'
 
 export const useLinks = () => {
   const { pb, user } = usePocketbase()
   const toast = useToast()
+  const { processLinks } = useLinkStatusAlerts()
 
   const links = useState<LinksRecord[]>('archie-links', () => [])
   const loading = useState<boolean>('archie-links-loading', () => false)
@@ -16,6 +17,7 @@ export const useLinks = () => {
         sort: 'order,created'
       })
       links.value = result.items as unknown as LinksRecord[]
+      processLinks(links.value)
     } catch (error) {
       console.error('Failed to fetch links', error)
     } finally {
