@@ -64,33 +64,77 @@
             :href="normalizeUrl(link.url)"
             target="_blank"
             rel="noopener noreferrer"
-            class="flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-2xl border border-neutral-200 bg-white p-2 text-center shadow-sm transition-all hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-md active:scale-95 dark:border-white/10 dark:bg-neutral-900 dark:hover:border-white/20"
+            class="flex aspect-square w-full flex-col overflow-hidden rounded-2xl border border-neutral-200/80 bg-white text-center shadow-[0_2px_10px_rgba(0,0,0,0.04)] ring-1 ring-neutral-950/5 transition-all duration-200 hover:-translate-y-1 hover:border-neutral-300/80 hover:shadow-lg hover:ring-neutral-950/10 active:scale-[0.97] dark:border-white/10 dark:bg-neutral-900 dark:shadow-none dark:ring-white/5 dark:hover:border-white/20 dark:hover:ring-white/10"
           >
-            <div
-              class="flex size-12 items-center justify-center overflow-hidden rounded-xl bg-neutral-100 text-2xl dark:bg-neutral-800 sm:size-14"
-            >
+            <!-- Top half: website preview -->
+            <div class="relative h-[58%] w-full overflow-hidden bg-neutral-100 dark:bg-neutral-800">
               <img
-                v-if="faviconUrl(link)"
-                :src="faviconUrl(link)!"
-                :alt="link.title"
-                class="size-8 object-contain sm:size-10"
-                @error="onFaviconError($event, link)"
+                v-if="previewUrl(link) && !brokenPreviews[link.id]"
+                :src="previewUrl(link)!"
+                :alt="`${link.title} preview`"
+                class="h-full w-full object-cover"
+                loading="lazy"
+                referrerpolicy="no-referrer"
+                @error="onPreviewError(link.id)"
               />
-              <span v-else>{{ glyph(link) }}</span>
+              <div
+                v-else
+                class="flex h-full w-full items-center justify-center bg-gradient-to-br from-neutral-100 via-neutral-50 to-neutral-200 dark:from-neutral-800 dark:via-neutral-900 dark:to-black"
+              >
+                <img
+                  v-if="faviconUrl(link)"
+                  :src="faviconUrl(link)!"
+                  :alt="link.title"
+                  class="size-10 object-contain opacity-90 sm:size-12"
+                  @error="onFaviconError($event, link)"
+                />
+                <span
+                  v-else
+                  class="bg-gradient-to-br from-neutral-600 to-neutral-400 bg-clip-text text-3xl font-semibold text-transparent dark:from-neutral-200 dark:to-neutral-400 sm:text-4xl"
+                >
+                  {{ glyph(link) }}
+                </span>
+              </div>
+              <span
+                v-if="link.monitor_enabled"
+                class="absolute top-1.5 right-1.5 flex items-center justify-center"
+                :title="monitorTitle(link)"
+              >
+                <span class="relative inline-flex size-3.5 items-center justify-center">
+                  <span
+                    v-if="monitorPulsing(link)"
+                    class="absolute inline-flex h-full w-full rounded-full animate-ping"
+                    :class="monitorPingClass(link)"
+                    style="animation-duration: 1.6s; opacity: 0.55;"
+                  />
+                  <span
+                    v-if="monitorPulsing(link)"
+                    class="absolute inline-flex h-4 w-4 rounded-full blur-[2px]"
+                    :class="monitorGlowClass(link)"
+                    style="opacity: 0.45;"
+                  />
+                  <span
+                    class="relative inline-flex size-3 rounded-full ring-2 ring-white dark:ring-neutral-900"
+                    :class="monitorDotClass(link)"
+                  />
+                  <UIcon
+                    v-if="!link.last_checked && link.monitor_enabled"
+                    name="i-lucide-loader-circle"
+                    class="absolute size-3 animate-spin text-neutral-600 dark:text-neutral-300"
+                  />
+                </span>
+              </span>
             </div>
-            <span class="line-clamp-2 w-full px-0.5 text-xs leading-tight font-medium sm:text-sm">
-              {{ link.title }}
-            </span>
-            <span
-              v-if="link.monitor_enabled"
-              class="absolute top-2 right-2 size-2.5 rounded-full ring-2 ring-white dark:ring-neutral-900"
-              :class="link.is_up ? 'animate-pulse bg-emerald-500' : 'bg-red-500'"
-              :title="link.is_up ? 'Up' : 'Down'"
-            />
+            <!-- Bottom half: link name -->
+            <div class="flex h-[42%] w-full items-center justify-center px-2 py-2">
+              <span class="line-clamp-2 w-full text-[11px] leading-snug font-semibold tracking-tight text-neutral-800 sm:text-xs dark:text-neutral-100">
+                {{ link.title }}
+              </span>
+            </div>
           </a>
           <UDropdownMenu :items="linkMenuItems(link)" class="absolute top-1.5 left-1.5">
             <button
-              class="flex size-6 items-center justify-center rounded-full bg-white/80 text-neutral-500 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 focus:opacity-100 dark:bg-neutral-800/80 dark:text-neutral-300"
+              class="flex size-6 items-center justify-center rounded-full border border-neutral-200/80 bg-white/90 text-neutral-500 opacity-0 shadow-sm backdrop-blur transition-opacity group-hover:opacity-100 focus:opacity-100 dark:border-white/10 dark:bg-neutral-800/90 dark:text-neutral-300"
               aria-label="Link options"
             >
               <UIcon name="i-lucide-ellipsis" class="size-4" />
@@ -142,6 +186,7 @@ const formOpen = ref(false)
 const editing = ref<string | null>(null)
 const saving = ref(false)
 const brokenFavicons = reactive<Record<string, boolean>>({})
+const brokenPreviews = reactive<Record<string, boolean>>({})
 
 const form = reactive({
   title: '',
@@ -215,6 +260,42 @@ function faviconUrl(link: LinksRecord) {
   } catch {
     return null
   }
+}
+
+function previewUrl(link: LinksRecord) {
+  if (brokenPreviews[link.id]) return null
+  const url = normalizeUrl(link.url)
+  // thum.io generates a website screenshot; if it cannot be loaded we fall
+  // back to the favicon/glyph on the client via onPreviewError.
+  return `https://image.thum.io/get/width/480/noanimate/${url}`
+}
+
+function onPreviewError(id: string) {
+  brokenPreviews[id] = true
+}
+
+function monitorTitle(link: LinksRecord) {
+  if (!link.monitor_enabled) return ''
+  if (!link.last_checked) return 'Monitoring enabled — not checked yet'
+  return link.is_up ? 'Up' : 'Down'
+}
+
+function monitorPulsing(link: LinksRecord) {
+  return link.monitor_enabled && !!link.last_checked
+}
+
+function monitorDotClass(link: LinksRecord) {
+  if (!link.last_checked) return 'bg-neutral-400 dark:bg-neutral-500'
+  if (link.is_up) return 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.55)]'
+  return 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.55)]'
+}
+
+function monitorPingClass(link: LinksRecord) {
+  return link.is_up ? 'bg-emerald-400' : 'bg-red-400'
+}
+
+function monitorGlowClass(link: LinksRecord) {
+  return link.is_up ? 'bg-emerald-500/70' : 'bg-red-500/70'
 }
 
 function onFaviconError(_event: Event, link: LinksRecord) {
