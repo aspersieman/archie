@@ -5,7 +5,7 @@ export default defineAppConfig({
         base: 'cursor-pointer active:scale-[0.99] transition-transform duration-150'
       },
       defaultVariants: {
-        color: 'neutral'
+        color: 'primary'
       }
     },
     badge: {
@@ -14,8 +14,8 @@ export default defineAppConfig({
       }
     },
     colors: {
-      neutral: 'neutral',
-      primary: 'blue'
+      neutral: 'zinc',
+      primary: 'orange'
     },
     avatar: {
       slots: {

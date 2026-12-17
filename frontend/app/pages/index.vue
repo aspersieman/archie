@@ -4,8 +4,7 @@
       class="border-dimmed sticky top-0 z-30 flex h-14 items-center justify-between border-b bg-white/80 px-4 backdrop-blur-md dark:bg-neutral-900/80"
     >
       <div class="flex items-center gap-2">
-        <span class="text-xl">📚</span>
-        <span class="text-base font-semibold tracking-tight">Archie</span>
+        <img src="/banner.png" class="h-12"/>
       </div>
       <div class="flex items-center gap-1">
         <UButton
