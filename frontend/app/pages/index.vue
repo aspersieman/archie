@@ -1,5 +1,5 @@
 <template>
-  <div class="min-h-dvh bg-neutral-50 dark:bg-neutral-950">
+  <div class="min-h-dvh bg-[#10213f]">
     <header
       class="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-[#1d355a] bg-[#10213f] px-4 shadow-sm sm:px-6"
     >

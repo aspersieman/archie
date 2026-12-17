@@ -24,7 +24,7 @@
     </div>
 
     <div
-      class="flex w-full flex-col items-center justify-center bg-neutral-50 px-6 py-10 dark:bg-neutral-950 lg:w-1/2"
+      class="flex w-full flex-col items-center justify-center bg-[#10213f]/50 px-6 py-10 lg:w-1/2"
     >
       <div class="w-full max-w-md">
         <div class="mb-8 text-center lg:text-left">
