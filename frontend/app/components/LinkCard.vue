@@ -70,7 +70,7 @@
         </span>
       </div>
       <!-- Bottom half: link name -->
-      <div class="flex h-[42%] w-full items-center justify-center px-2 py-2">
+      <div class="flex h-[42%] bg-[var(--archie-navy)] w-full items-center justify-center px-2 py-2">
         <span class="line-clamp-2 w-full text-[11px] leading-snug font-semibold tracking-tight text-neutral-800 sm:text-xs dark:text-neutral-100">
           {{ link.title }}
         </span>

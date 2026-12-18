@@ -43,6 +43,7 @@
   --archie-navy: #10213f;
   --archie-navy-deep: #0b172d;
   --archie-navy-soft: #172b4f;
+  --ui-border-accented: var(--archie-navy-soft);
 }
 
 .dark {
@@ -139,4 +140,8 @@ You can remove this as its mostly used by the notes demo
   .sidebar-animated {
     transition: none;
   }
+}
+
+.bg-default {
+  background-color: var(--archie-navy-deep);
 }
