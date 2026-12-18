@@ -41,13 +41,40 @@
           <p class="mt-1 text-sm text-white/60">
             {{ links.length }} {{ links.length === 1 ? 'link' : 'links' }} on your home screen
           </p>
+          <div v-if="monitoredLinks.length" class="mt-2 flex flex-wrap items-center gap-2 text-xs">
+            <span class="text-white/55">Monitored:</span>
+            <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2 py-1 text-emerald-200 ring-1 ring-emerald-400/20">
+              <span class="size-1.5 rounded-full bg-emerald-400" />
+              {{ monitorUpCount }} up
+            </span>
+            <span class="inline-flex items-center gap-1.5 rounded-full bg-red-500/15 px-2 py-1 text-red-200 ring-1 ring-red-400/20">
+              <span class="size-1.5 rounded-full bg-red-400" />
+              {{ monitorDownCount }} down
+            </span>
+            <span
+              v-if="monitorUnknownCount"
+              class="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2 py-1 text-white/70 ring-1 ring-white/10"
+            >
+              <span class="size-1.5 rounded-full bg-white/50" />
+              {{ monitorUnknownCount }} pending
+            </span>
+          </div>
         </div>
-        <UInput
-          v-model="search"
-          icon="i-lucide-search"
-          placeholder="Find a link…"
-          class="w-full sm:w-64"
-        />
+        <div class="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          <USelect
+            v-if="monitoredLinks.length"
+            v-model="monitorFilter"
+            :items="monitorFilterItems"
+            class="w-full sm:w-44"
+            aria-label="Filter by monitor status"
+          />
+          <UInput
+            v-model="search"
+            icon="i-lucide-search"
+            placeholder="Find a link…"
+            class="w-full sm:w-64"
+          />
+        </div>
       </div>
 
       <div
@@ -67,15 +94,15 @@
       </UEmpty>
 
       <UEmpty
-        v-else-if="search && !filteredLinksFlat.length"
+        v-else-if="(search || monitorFilter !== 'all') && !filteredLinksFlat.length"
         icon="i-lucide-link-2"
         title="No matching links"
-        description="Try a different search."
+        :description="search ? 'Try a different search or filter.' : 'Try a different monitor filter.'"
       />
 
-      <!-- Search mode: ignore groups and show flat results -->
+      <!-- Search/filter mode: ignore groups and show flat results -->
       <div
-        v-else-if="search"
+        v-else-if="search || monitorFilter !== 'all'"
         class="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8"
       >
         <LinkCard
@@ -419,6 +446,9 @@ const saving = ref(false)
 const brokenFavicons = reactive<Record<string, boolean>>({})
 const brokenPreviews = reactive<Record<string, boolean>>({})
 
+type MonitorFilter = 'all' | 'up' | 'down' | 'pending' | 'unmonitored'
+const monitorFilter = ref<MonitorFilter>('all')
+
 const GROUP_MODE_KEY = 'archie:group-display-mode:v1'
 const groupDisplayMode = ref<GroupDisplayMode>('all')
 
@@ -469,13 +499,47 @@ const groupSelectItems = computed(() => {
   return items
 })
 
+const monitoredLinks = computed(() => links.value.filter((l) => l.monitor_enabled))
+const monitorUpCount = computed(() => monitoredLinks.value.filter((l) => !!l.last_checked && !!l.is_up).length)
+const monitorDownCount = computed(() => monitoredLinks.value.filter((l) => !!l.last_checked && !l.is_up).length)
+const monitorUnknownCount = computed(() => monitoredLinks.value.filter((l) => !l.last_checked).length)
+
+const monitorFilterItems = computed(() => [
+  { label: 'All statuses', value: 'all' },
+  { label: `Up (${monitorUpCount.value})`, value: 'up' },
+  { label: `Down (${monitorDownCount.value})`, value: 'down' },
+  { label: `Pending (${monitorUnknownCount.value})`, value: 'pending' },
+  { label: 'Not monitored', value: 'unmonitored' }
+])
+
+watch(monitoredLinks, (list) => {
+  if (!list.length && monitorFilter.value !== 'all') {
+    monitorFilter.value = 'all'
+  }
+})
+
+function matchesMonitorFilter(link: LinksRecord) {
+  switch (monitorFilter.value) {
+    case 'up':
+      return !!link.monitor_enabled && !!link.last_checked && !!link.is_up
+    case 'down':
+      return !!link.monitor_enabled && !!link.last_checked && !link.is_up
+    case 'pending':
+      return !!link.monitor_enabled && !link.last_checked
+    case 'unmonitored':
+      return !link.monitor_enabled
+    default:
+      return true
+  }
+}
+
 const filteredLinksFlat = computed(() => {
   const term = search.value.trim().toLowerCase()
-  if (!term) return links.value
-  return links.value.filter(
-    link =>
-      link.title.toLowerCase().includes(term) || (link.url || '').toLowerCase().includes(term)
-  )
+  return links.value.filter((link) => {
+    if (!matchesMonitorFilter(link)) return false
+    if (!term) return true
+    return link.title.toLowerCase().includes(term) || (link.url || '').toLowerCase().includes(term)
+  })
 })
 
 interface GroupSection {
@@ -491,6 +555,7 @@ const groupedSections = computed<GroupSection[]>(() => {
   const noGroup: LinksRecord[] = []
 
   for (const link of links.value) {
+    if (!matchesMonitorFilter(link)) continue
     const g = (link.group || '').trim()
     if (!g) {
       noGroup.push(link)
@@ -505,7 +570,7 @@ const groupedSections = computed<GroupSection[]>(() => {
   for (const name of Array.from(byGroup.keys()).sort((a, b) => a.localeCompare(b))) {
     sections.push({ key: `g:${name}`, label: name, groupValue: name, links: byGroup.get(name) || [] })
   }
-  // Always show "No group" section (useful as drop target / visibility)
+  // Always show "No group" section (useful as drop target / visibility) when not filtering everything out
   sections.push({ key: '__none__', label: 'No group', groupValue: '', links: noGroup })
   return sections
 })
