@@ -19,6 +19,7 @@ export interface LinksRecord extends RecordModel {
   is_up: boolean
   last_checked: string
   order: number
+  group: string
   user: string
 }
 

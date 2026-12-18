@@ -1,5 +1,7 @@
 import type { LinksRecord } from '@@/types/pocketbase'
 
+const NO_GROUP = ''
+
 export const useLinks = () => {
   const { pb, user } = usePocketbase()
   const toast = useToast()
@@ -25,9 +27,18 @@ export const useLinks = () => {
     }
   }
 
+  const groups = computed(() => {
+    const names = new Set<string>()
+    for (const link of links.value) {
+      const name = (link.group || '').trim()
+      if (name) names.add(name)
+    }
+    return Array.from(names).sort((a, b) => a.localeCompare(b))
+  })
+
   const createLink = async (
     data: Pick<LinksRecord, 'title' | 'url'> &
-      Partial<Pick<LinksRecord, 'icon' | 'monitor_enabled' | 'order'>>
+      Partial<Pick<LinksRecord, 'icon' | 'monitor_enabled' | 'order' | 'group'>>
   ) => {
     try {
       const record = await pb.collection('links').create({
@@ -52,14 +63,17 @@ export const useLinks = () => {
     data: Partial<
       Pick<
         LinksRecord,
-        'title' | 'url' | 'icon' | 'monitor_enabled' | 'is_up' | 'order'
+        'title' | 'url' | 'icon' | 'monitor_enabled' | 'is_up' | 'order' | 'group'
       >
-    >
+    >,
+    options?: { silent?: boolean; toastTitle?: string }
   ) => {
     try {
       const record = await pb.collection('links').update(id, data)
       await fetchLinks()
-      toast.add({ title: 'Link updated', color: 'success' })
+      if (!options?.silent) {
+        toast.add({ title: options?.toastTitle || 'Link updated', color: 'success' })
+      }
       return record
     } catch (error) {
       toast.add({
@@ -69,6 +83,10 @@ export const useLinks = () => {
       })
       return null
     }
+  }
+
+  const setLinkGroup = async (id: string, group: string) => {
+    return updateLink(id, { group: group || NO_GROUP }, { silent: true })
   }
 
   const deleteLink = async (id: string) => {
@@ -90,9 +108,11 @@ export const useLinks = () => {
   return {
     links,
     loading,
+    groups,
     fetchLinks,
     createLink,
     updateLink,
-    deleteLink
+    deleteLink,
+    setLinkGroup
   }
 }

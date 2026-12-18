@@ -10,6 +10,15 @@
         <UButton
           variant="ghost"
           class="text-white/90 hover:bg-white/10 hover:text-white"
+          icon="i-lucide-folder-plus"
+          aria-label="New group"
+          @click="openGroupModal()"
+        >
+          <span class="hidden sm:inline">New group</span>
+        </UButton>
+        <UButton
+          variant="ghost"
+          class="text-white/90 hover:bg-white/10 hover:text-white"
           icon="i-lucide-plus"
           label="Add link"
           @click="openCreate"
@@ -18,8 +27,8 @@
           <UButton
             variant="ghost"
             class="text-white/90 hover:bg-white/10 hover:text-white"
-            icon="i-lucide-circle-user-round"
-            aria-label="Account menu"
+            icon="i-lucide-ellipsis-vertical"
+            aria-label="Menu"
           />
         </UDropdownMenu>
       </div>
@@ -28,8 +37,8 @@
     <main class="mx-auto max-w-6xl px-4 py-8 sm:py-12">
       <div class="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">Your links</h1>
-          <p class="text-muted mt-1 text-sm">
+          <h1 class="text-2xl font-bold tracking-tight text-white sm:text-3xl">Your links</h1>
+          <p class="mt-1 text-sm text-white/60">
             {{ links.length }} {{ links.length === 1 ? 'link' : 'links' }} on your home screen
           </p>
         </div>
@@ -49,96 +58,255 @@
       </div>
 
       <UEmpty
-        v-else-if="!filteredLinks.length"
+        v-else-if="!search && !links.length"
         icon="i-lucide-link-2"
-        :title="search ? 'No matching links' : 'No links yet'"
-        :description="search ? 'Try a different search.' : 'Add your first link to get started.'"
+        title="No links yet"
+        description="Add your first link to get started."
       >
-        <UButton v-if="!search" label="Add a link" icon="i-lucide-plus" @click="openCreate" />
+        <UButton label="Add a link" icon="i-lucide-plus" @click="openCreate" />
       </UEmpty>
 
-      <div v-else class="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8">
-        <div v-for="link in filteredLinks" :key="link.id" class="group relative">
-          <a
-            :href="normalizeUrl(link.url)"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="flex aspect-square w-full flex-col overflow-hidden rounded-2xl border border-neutral-200/80 bg-white text-center shadow-[0_2px_10px_rgba(0,0,0,0.04)] ring-1 ring-neutral-950/5 transition-all duration-200 hover:-translate-y-1 hover:border-neutral-300/80 hover:shadow-lg hover:ring-neutral-950/10 active:scale-[0.97] dark:border-white/10 dark:bg-neutral-900 dark:shadow-none dark:ring-white/5 dark:hover:border-white/20 dark:hover:ring-white/10"
+      <UEmpty
+        v-else-if="search && !filteredLinksFlat.length"
+        icon="i-lucide-link-2"
+        title="No matching links"
+        description="Try a different search."
+      />
+
+      <!-- Search mode: ignore groups and show flat results -->
+      <div
+        v-else-if="search"
+        class="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8"
+      >
+        <LinkCard
+          v-for="link in filteredLinksFlat"
+          :key="link.id"
+          :link="link"
+          :preview-url="previewUrl(link)"
+          :favicon-url="faviconUrl(link)"
+          :glyph="glyph(link)"
+          :broken-preview="!!brokenPreviews[link.id]"
+          :monitor-title="monitorTitle(link)"
+          :monitor-pulsing="monitorPulsing(link)"
+          :monitor-dot-class="monitorDotClass(link)"
+          :monitor-ping-class="monitorPingClass(link)"
+          :monitor-glow-class="monitorGlowClass(link)"
+          :menu-items="linkMenuItems(link)"
+          :draggable="false"
+          @open="openLink(link)"
+          @preview-error="onPreviewError(link.id)"
+          @favicon-error="onFaviconError(link.id)"
+        />
+      </div>
+
+      <!-- ALL mode: sections per group (supports drag & drop) -->
+      <div v-else-if="groupDisplayMode === 'all'" class="space-y-8">
+        <section
+          v-for="section in groupedSections"
+          :key="section.key"
+          class="rounded-2xl transition-colors"
+          :class="dragOverGroup === section.key ? 'bg-white/5 ring-1 ring-white/15' : ''"
+          @dragover.prevent="onDragOver(section.key)"
+          @dragleave="onDragLeave(section.key)"
+          @drop.prevent="onDrop(section.groupValue)"
+        >
+          <div v-if="!(section.key === '__none__' && groupedSections.length === 1)" class="mb-3 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+              <h2 class="text-sm font-semibold tracking-wide text-white/85 uppercase">
+                {{ section.label }}
+              </h2>
+              <span class="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-white/60">
+                {{ section.links.length }}
+              </span>
+            </div>
+            <UButton
+              v-if="section.groupValue"
+              variant="ghost"
+              size="xs"
+              class="text-white/60 hover:text-white"
+              icon="i-lucide-pencil"
+              aria-label="Edit group"
+              @click="openGroupModal(section.groupValue)"
+            />
+          </div>
+
+          <div
+            v-if="section.links.length"
+            class="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8"
           >
-            <!-- Top half: website preview -->
-            <div class="relative h-[58%] w-full overflow-hidden bg-neutral-100 dark:bg-neutral-800">
-              <img
-                v-if="previewUrl(link) && !brokenPreviews[link.id]"
-                :src="previewUrl(link)!"
-                :alt="`${link.title} preview`"
-                class="h-full w-full object-cover"
-                loading="lazy"
-                referrerpolicy="no-referrer"
-                @error="onPreviewError(link.id)"
-              />
-              <div
-                v-else
-                class="flex h-full w-full items-center justify-center bg-gradient-to-br from-neutral-100 via-neutral-50 to-neutral-200 dark:from-neutral-800 dark:via-neutral-900 dark:to-black"
-              >
-                <img
-                  v-if="faviconUrl(link)"
-                  :src="faviconUrl(link)!"
-                  :alt="link.title"
-                  class="size-10 object-contain opacity-90 sm:size-12"
-                  @error="onFaviconError($event, link)"
-                />
-                <span
-                  v-else
-                  class="bg-gradient-to-br from-neutral-600 to-neutral-400 bg-clip-text text-3xl font-semibold text-transparent dark:from-neutral-200 dark:to-neutral-400 sm:text-4xl"
-                >
-                  {{ glyph(link) }}
-                </span>
-              </div>
-              <span
-                v-if="link.monitor_enabled"
-                class="absolute top-1.5 right-1.5 flex items-center justify-center"
-                :title="monitorTitle(link)"
-              >
-                <span class="relative inline-flex size-3.5 items-center justify-center">
-                  <span
-                    v-if="monitorPulsing(link)"
-                    class="absolute inline-flex h-full w-full rounded-full animate-ping"
-                    :class="monitorPingClass(link)"
-                    style="animation-duration: 1.6s; opacity: 0.55;"
-                  />
-                  <span
-                    v-if="monitorPulsing(link)"
-                    class="absolute inline-flex h-4 w-4 rounded-full blur-[2px]"
-                    :class="monitorGlowClass(link)"
-                    style="opacity: 0.45;"
-                  />
-                  <span
-                    class="relative inline-flex size-3 rounded-full ring-2 ring-white dark:ring-neutral-900"
-                    :class="monitorDotClass(link)"
-                  />
-                  <UIcon
-                    v-if="!link.last_checked && link.monitor_enabled"
-                    name="i-lucide-loader-circle"
-                    class="absolute size-3 animate-spin text-neutral-600 dark:text-neutral-300"
-                  />
-                </span>
-              </span>
-            </div>
-            <!-- Bottom half: link name -->
-            <div class="flex h-[42%] w-full items-center justify-center px-2 py-2">
-              <span class="line-clamp-2 w-full text-[11px] leading-snug font-semibold tracking-tight text-neutral-800 sm:text-xs dark:text-neutral-100">
-                {{ link.title }}
-              </span>
-            </div>
-          </a>
-          <UDropdownMenu :items="linkMenuItems(link)" class="absolute top-1.5 left-1.5">
-            <button
-              class="flex size-6 items-center justify-center rounded-full border border-neutral-200/80 bg-white/90 text-neutral-500 opacity-0 shadow-sm backdrop-blur transition-opacity group-hover:opacity-100 focus:opacity-100 dark:border-white/10 dark:bg-neutral-800/90 dark:text-neutral-300"
-              aria-label="Link options"
+            <LinkCard
+              v-for="link in section.links"
+              :key="link.id"
+              :link="link"
+              :preview-url="previewUrl(link)"
+              :favicon-url="faviconUrl(link)"
+              :glyph="glyph(link)"
+              :broken-preview="!!brokenPreviews[link.id]"
+              :monitor-title="monitorTitle(link)"
+              :monitor-pulsing="monitorPulsing(link)"
+              :monitor-dot-class="monitorDotClass(link)"
+              :monitor-ping-class="monitorPingClass(link)"
+              :monitor-glow-class="monitorGlowClass(link)"
+              :menu-items="linkMenuItems(link)"
+              :draggable="true"
+              @open="openLink(link)"
+              @preview-error="onPreviewError(link.id)"
+              @favicon-error="onFaviconError(link.id)"
+              @dragstart="onDragStart(link.id)"
+              @dragend="onDragEnd"
+            />
+          </div>
+          <div
+            v-else-if="groupedSections.length > 1 || section.groupValue"
+            class="rounded-xl border border-dashed border-white/15 px-4 py-6 text-center text-sm text-white/45"
+          >
+            Drag links here or use “New group” to add links.
+          </div>
+        </section>
+      </div>
+
+      <!-- TABS mode -->
+      <div v-else-if="groupDisplayMode === 'tabs'" class="space-y-5">
+        <div class="flex flex-wrap gap-2 border-b border-white/10 pb-3">
+          <button
+            v-for="section in groupedSections"
+            :key="section.key"
+            class="rounded-full px-3 py-1.5 text-sm font-medium transition-colors"
+            :class="activeTab === section.key ? 'bg-white text-[#10213f]' : 'bg-white/10 text-white/75 hover:bg-white/15 hover:text-white'"
+            @click="activeTab = section.key"
+          >
+            {{ section.label }}
+            <span class="ml-1 text-xs opacity-70">{{ section.links.length }}</span>
+          </button>
+        </div>
+
+        <div v-if="activeSection">
+          <div class="mb-3 flex items-center justify-between gap-3">
+            <p class="text-sm text-white/60">{{ activeSection.links.length }} {{ activeSection.links.length === 1 ? 'link' : 'links' }}</p>
+            <UButton
+              v-if="activeSection.groupValue"
+              variant="ghost"
+              size="xs"
+              class="text-white/60 hover:text-white"
+              icon="i-lucide-pencil"
+              label="Edit group"
+              @click="openGroupModal(activeSection.groupValue)"
+            />
+          </div>
+          <div
+            v-if="activeSection.links.length"
+            class="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8"
+          >
+            <LinkCard
+              v-for="link in activeSection.links"
+              :key="link.id"
+              :link="link"
+              :preview-url="previewUrl(link)"
+              :favicon-url="faviconUrl(link)"
+              :glyph="glyph(link)"
+              :broken-preview="!!brokenPreviews[link.id]"
+              :monitor-title="monitorTitle(link)"
+              :monitor-pulsing="monitorPulsing(link)"
+              :monitor-dot-class="monitorDotClass(link)"
+              :monitor-ping-class="monitorPingClass(link)"
+              :monitor-glow-class="monitorGlowClass(link)"
+              :menu-items="linkMenuItems(link)"
+              :draggable="false"
+              @open="openLink(link)"
+              @preview-error="onPreviewError(link.id)"
+              @favicon-error="onFaviconError(link.id)"
+            />
+          </div>
+          <div
+            v-else
+            class="rounded-xl border border-dashed border-white/15 px-4 py-10 text-center text-sm text-white/45"
+          >
+            No links in this group yet.
+          </div>
+        </div>
+      </div>
+
+      <!-- PAGES mode: phone-home-screen style -->
+      <div v-else class="space-y-5">
+        <div class="mx-auto max-w-5xl">
+          <div class="min-h-[320px] rounded-3xl border border-white/10 bg-white/[0.03] p-4 sm:p-6">
+            <div
+              v-if="activeSection && activeSection.links.length"
+              class="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8"
             >
-              <UIcon name="i-lucide-ellipsis" class="size-4" />
-            </button>
-          </UDropdownMenu>
+              <LinkCard
+                v-for="link in activeSection.links"
+                :key="link.id"
+                :link="link"
+                :preview-url="previewUrl(link)"
+                :favicon-url="faviconUrl(link)"
+                :glyph="glyph(link)"
+                :broken-preview="!!brokenPreviews[link.id]"
+                :monitor-title="monitorTitle(link)"
+                :monitor-pulsing="monitorPulsing(link)"
+                :monitor-dot-class="monitorDotClass(link)"
+                :monitor-ping-class="monitorPingClass(link)"
+                :monitor-glow-class="monitorGlowClass(link)"
+                :menu-items="linkMenuItems(link)"
+                :draggable="false"
+                @open="openLink(link)"
+                @preview-error="onPreviewError(link.id)"
+                @favicon-error="onFaviconError(link.id)"
+              />
+            </div>
+            <div
+              v-else
+              class="flex min-h-[260px] items-center justify-center rounded-xl border border-dashed border-white/15 px-4 py-10 text-center text-sm text-white/45"
+            >
+              No links in this group yet.
+            </div>
+          </div>
+
+          <div class="mt-5 flex flex-col items-center gap-3">
+            <div class="flex items-center gap-2">
+              <button
+                v-for="(section, idx) in groupedSections"
+                :key="section.key"
+                class="h-2.5 rounded-full transition-all"
+                :class="activePageIndex === idx ? 'w-6 bg-white' : 'w-2.5 bg-white/30 hover:bg-white/50'"
+                :aria-label="`Go to ${section.label}`"
+                @click="activePageIndex = idx"
+              />
+            </div>
+            <div class="flex items-center gap-3">
+              <UButton
+                variant="ghost"
+                color="neutral"
+                class="text-white/70 hover:text-white"
+                icon="i-lucide-chevron-left"
+                aria-label="Previous group"
+                :disabled="activePageIndex <= 0"
+                @click="activePageIndex = Math.max(0, activePageIndex - 1)"
+              />
+              <div class="min-w-[140px] text-center">
+                <p class="text-base font-semibold text-white">{{ activeSection?.label || 'No group' }}</p>
+                <p class="text-xs text-white/50">{{ activeSection?.links.length || 0 }} links</p>
+              </div>
+              <UButton
+                variant="ghost"
+                color="neutral"
+                class="text-white/70 hover:text-white"
+                icon="i-lucide-chevron-right"
+                aria-label="Next group"
+                :disabled="activePageIndex >= groupedSections.length - 1"
+                @click="activePageIndex = Math.min(groupedSections.length - 1, activePageIndex + 1)"
+              />
+            </div>
+            <UButton
+              v-if="activeSection?.groupValue"
+              variant="ghost"
+              size="xs"
+              class="text-white/60 hover:text-white"
+              icon="i-lucide-pencil"
+              label="Edit group"
+              @click="openGroupModal(activeSection.groupValue)"
+            />
+          </div>
         </div>
       </div>
     </main>
@@ -152,7 +320,22 @@
           <UFormField label="URL" name="url">
             <UInput v-model="form.url" placeholder="https://example.com" class="w-full" />
           </UFormField>
-          <div class="flex items-center justify-between rounded-lg border border-dimmed p-3">
+          <UFormField label="Group" name="group">
+            <div class="space-y-2">
+              <USelect
+                v-model="form.group"
+                :items="groupSelectItems"
+                class="w-full"
+              />
+              <UInput
+                v-if="form.group === '__new__'"
+                v-model="form.newGroupName"
+                placeholder="New group name"
+                class="w-full"
+              />
+            </div>
+          </UFormField>
+          <div class="flex items-center justify-between rounded-lg border border-default p-3">
             <div>
               <p class="text-sm font-medium">Monitor this link</p>
               <p class="text-muted text-xs">Check every 2 minutes and show its status.</p>
@@ -166,6 +349,53 @@
         </UForm>
       </template>
     </UModal>
+
+    <UModal v-model:open="groupModalOpen" :title="groupModalMode === 'create' ? 'New group' : 'Edit group'">
+      <template #body>
+        <div class="space-y-4">
+          <UFormField label="Group name" name="groupName">
+            <UInput v-model="groupForm.name" placeholder="e.g. Work" class="w-full" />
+          </UFormField>
+          <UFormField label="Links in this group" name="groupLinks">
+            <div class="max-h-64 space-y-2 overflow-auto rounded-lg border border-default p-3">
+              <label
+                v-for="link in links"
+                :key="link.id"
+                class="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-elevated/50"
+              >
+                <UCheckbox
+                  :model-value="groupForm.selectedIds.includes(link.id)"
+                  @update:model-value="(v: boolean | 'indeterminate') => toggleGroupLink(link.id, v === true)"
+                />
+                <span class="min-w-0 flex-1 truncate text-sm">{{ link.title }}</span>
+                <span v-if="link.group && link.group !== groupForm.originalName" class="truncate text-xs text-muted">
+                  {{ link.group }}
+                </span>
+              </label>
+              <p v-if="!links.length" class="text-sm text-muted">No links yet.</p>
+            </div>
+            <template #hint>
+              <span class="text-xs text-muted">Checked links will be moved into this group.</span>
+            </template>
+          </UFormField>
+          <div class="flex items-center justify-between gap-2 pt-2">
+            <UButton
+              v-if="groupModalMode === 'edit'"
+              type="button"
+              variant="ghost"
+              color="error"
+              label="Delete group"
+              @click="deleteGroup(groupForm.originalName)"
+            />
+            <span v-else />
+            <div class="flex gap-2">
+              <UButton type="button" variant="ghost" color="neutral" label="Cancel" @click="groupModalOpen = false" />
+              <UButton type="button" :label="groupModalMode === 'create' ? 'Create group' : 'Save group'" :loading="groupSaving" @click="saveGroup" />
+            </div>
+          </div>
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>
 
@@ -176,9 +406,11 @@ import type { LinksRecord } from '@@/types/pocketbase'
 
 definePageMeta({ middleware: 'auth' })
 
+type GroupDisplayMode = 'all' | 'pages' | 'tabs'
+
 const { pb, user } = usePocketbase()
 const { signOut } = useAuth()
-const { links, loading, fetchLinks, createLink, updateLink, deleteLink } = useLinks()
+const { links, loading, groups, fetchLinks, createLink, updateLink, deleteLink, setLinkGroup } = useLinks()
 
 const search = ref('')
 const formOpen = ref(false)
@@ -187,10 +419,15 @@ const saving = ref(false)
 const brokenFavicons = reactive<Record<string, boolean>>({})
 const brokenPreviews = reactive<Record<string, boolean>>({})
 
+const GROUP_MODE_KEY = 'archie:group-display-mode:v1'
+const groupDisplayMode = ref<GroupDisplayMode>('all')
+
 const form = reactive({
   title: '',
   url: '',
-  monitor_enabled: false
+  monitor_enabled: false,
+  group: '',
+  newGroupName: ''
 })
 
 const linkSchema = z.object({
@@ -198,16 +435,140 @@ const linkSchema = z.object({
   url: z.url('Enter a valid URL')
 })
 
-const filteredLinks = computed(() => {
+onMounted(() => {
+  try {
+    const saved = localStorage.getItem(GROUP_MODE_KEY)
+    if (saved === 'all' || saved === 'pages' || saved === 'tabs') {
+      groupDisplayMode.value = saved
+    }
+  } catch {
+    // ignore
+  }
+})
+
+watch(groupDisplayMode, (val) => {
+  try {
+    localStorage.setItem(GROUP_MODE_KEY, val)
+  } catch {
+    // ignore
+  }
+})
+
+const normalizedGroups = computed(() => groups.value.filter(Boolean))
+
+const groupSelectItems = computed(() => {
+  const items: Array<{ label: string; value: string }> = [
+    { label: 'No group', value: '' },
+    ...normalizedGroups.value.map((g) => ({ label: g, value: g })),
+    { label: '+ Create new group…', value: '__new__' }
+  ]
+  // When editing, keep current custom group visible if it somehow isn't in list
+  if (form.group && form.group !== '__new__' && !items.some(i => i.value === form.group)) {
+    items.splice(items.length - 1, 0, { label: form.group, value: form.group })
+  }
+  return items
+})
+
+const filteredLinksFlat = computed(() => {
   const term = search.value.trim().toLowerCase()
   if (!term) return links.value
   return links.value.filter(
     link =>
-      link.title.toLowerCase().includes(term) || link.url.toLowerCase().includes(term)
+      link.title.toLowerCase().includes(term) || (link.url || '').toLowerCase().includes(term)
   )
 })
 
+interface GroupSection {
+  key: string
+  label: string
+  groupValue: string // '' means no group
+  links: LinksRecord[]
+}
+
+const groupedSections = computed<GroupSection[]>(() => {
+  const byGroup = new Map<string, LinksRecord[]>()
+  for (const name of normalizedGroups.value) byGroup.set(name, [])
+  const noGroup: LinksRecord[] = []
+
+  for (const link of links.value) {
+    const g = (link.group || '').trim()
+    if (!g) {
+      noGroup.push(link)
+    } else {
+      if (!byGroup.has(g)) byGroup.set(g, [])
+      byGroup.get(g)!.push(link)
+    }
+  }
+
+  const sections: GroupSection[] = []
+  // Named groups first (sorted)
+  for (const name of Array.from(byGroup.keys()).sort((a, b) => a.localeCompare(b))) {
+    sections.push({ key: `g:${name}`, label: name, groupValue: name, links: byGroup.get(name) || [] })
+  }
+  // Always show "No group" section (useful as drop target / visibility)
+  sections.push({ key: '__none__', label: 'No group', groupValue: '', links: noGroup })
+  return sections
+})
+
+// Tabs/pages active selection
+const activeTab = ref<string>('__none__')
+const activePageIndex = ref(0)
+
+watch(groupedSections, (sections) => {
+  if (!sections.length) return
+  if (!sections.some(s => s.key === activeTab.value)) {
+    // prefer first non-empty, else first
+    const firstNonEmpty = sections.find(s => s.links.length > 0) || sections[0]
+    if (firstNonEmpty) activeTab.value = firstNonEmpty.key
+  }
+  if (activePageIndex.value >= sections.length) activePageIndex.value = Math.max(0, sections.length - 1)
+  if (activePageIndex.value < 0) activePageIndex.value = 0
+}, { immediate: true })
+
+const activeSection = computed(() => {
+  if (groupDisplayMode.value === 'pages') {
+    return groupedSections.value[activePageIndex.value] || groupedSections.value[0] || null
+  }
+  return groupedSections.value.find(s => s.key === activeTab.value) || groupedSections.value[0] || null
+})
+
+// When switching to pages mode, sync page index with active tab
+watch(groupDisplayMode, (mode) => {
+  if (mode === 'pages') {
+    const idx = groupedSections.value.findIndex(s => s.key === activeTab.value)
+    activePageIndex.value = idx >= 0 ? idx : 0
+  } else if (mode === 'tabs') {
+    const s = groupedSections.value[activePageIndex.value]
+    if (s) activeTab.value = s.key
+  }
+})
+
 const userMenuItems = computed<DropdownMenuItem[][]>(() => [
+  [
+    {
+      label: 'Group display',
+      icon: 'i-lucide-layout-grid',
+      children: [
+        [
+          {
+            label: 'All (sections)',
+            icon: groupDisplayMode.value === 'all' ? 'i-lucide-check' : undefined,
+            onSelect: () => { groupDisplayMode.value = 'all' }
+          },
+          {
+            label: 'Pages',
+            icon: groupDisplayMode.value === 'pages' ? 'i-lucide-check' : undefined,
+            onSelect: () => { groupDisplayMode.value = 'pages' }
+          },
+          {
+            label: 'Tabs',
+            icon: groupDisplayMode.value === 'tabs' ? 'i-lucide-check' : undefined,
+            onSelect: () => { groupDisplayMode.value = 'tabs' }
+          }
+        ]
+      ]
+    }
+  ],
   [
     {
       label: user.value?.email || 'Account',
@@ -219,19 +580,39 @@ const userMenuItems = computed<DropdownMenuItem[][]>(() => [
 ])
 
 function linkMenuItems(link: LinksRecord): DropdownMenuItem[][] {
-  return [
+  const groupItems: DropdownMenuItem[] = [
+    { label: 'No group', icon: !(link.group || '').trim() ? 'i-lucide-check' : undefined, onSelect: () => setLinkGroup(link.id, '') },
+    ...normalizedGroups.value.map((g) => ({
+      label: g,
+      icon: (link.group || '').trim() === g ? 'i-lucide-check' : undefined,
+      onSelect: () => setLinkGroup(link.id, g)
+    })),
+    { label: 'New group…', icon: 'i-lucide-plus', onSelect: () => openGroupModal(undefined, link.id) }
+  ]
+
+  const items: DropdownMenuItem[][] = [
     [
       { label: 'Open link', icon: 'i-lucide-external-link', onSelect: () => openLink(link) },
       { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openEdit(link) },
+      { label: 'Move to group', icon: 'i-lucide-folder-input', children: [groupItems] },
       {
         label: link.monitor_enabled ? 'Stop monitoring' : 'Monitor',
         icon: 'i-lucide-activity',
         onSelect: () =>
           updateLink(link.id, { monitor_enabled: !link.monitor_enabled })
-      },
-      { label: 'Delete', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => remove(link) }
+      }
     ]
   ]
+
+  if ((link.group || '').trim()) {
+    items[0]!.splice(3, 0, { label: 'Remove from group', icon: 'i-lucide-folder-minus', onSelect: () => setLinkGroup(link.id, '') })
+  }
+
+  items.push([
+    { label: 'Delete', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => remove(link) }
+  ])
+
+  return items
 }
 
 function normalizeUrl(url: string) {
@@ -264,8 +645,6 @@ function faviconUrl(link: LinksRecord) {
 function previewUrl(link: LinksRecord) {
   if (brokenPreviews[link.id]) return null
   const url = normalizeUrl(link.url)
-  // thum.io generates a website screenshot; if it cannot be loaded we fall
-  // back to the favicon/glyph on the client via onPreviewError.
   return `https://image.thum.io/get/width/480/noanimate/${url}`
 }
 
@@ -297,8 +676,8 @@ function monitorGlowClass(link: LinksRecord) {
   return link.is_up ? 'bg-emerald-500/70' : 'bg-red-500/70'
 }
 
-function onFaviconError(_event: Event, link: LinksRecord) {
-  brokenFavicons[link.id] = true
+function onFaviconError(id: string) {
+  brokenFavicons[id] = true
 }
 
 function openLink(link: LinksRecord) {
@@ -310,6 +689,8 @@ function openCreate() {
   form.title = ''
   form.url = ''
   form.monitor_enabled = false
+  form.group = ''
+  form.newGroupName = ''
   formOpen.value = true
 }
 
@@ -318,15 +699,19 @@ function openEdit(link: LinksRecord) {
   form.title = link.title
   form.url = link.url
   form.monitor_enabled = link.monitor_enabled
+  form.group = (link.group || '').trim()
+  form.newGroupName = ''
   formOpen.value = true
 }
 
 async function save(event: FormSubmitEvent<z.output<typeof linkSchema>>) {
   saving.value = true
+  const groupName = form.group === '__new__' ? form.newGroupName.trim() : (form.group || '').trim()
   const payload = {
     title: event.data.title.trim(),
     url: normalizeUrl(event.data.url.trim()),
-    monitor_enabled: form.monitor_enabled
+    monitor_enabled: form.monitor_enabled,
+    group: groupName
   }
   if (editing.value) {
     await updateLink(editing.value, payload)
@@ -339,6 +724,130 @@ async function save(event: FormSubmitEvent<z.output<typeof linkSchema>>) {
 
 async function remove(link: LinksRecord) {
   if (confirm(`Remove "${link.title}"?`)) await deleteLink(link.id)
+}
+
+/* Drag and drop (All mode) */
+const draggingId = ref<string | null>(null)
+const dragOverGroup = ref<string | null>(null)
+
+function onDragStart(id: string) {
+  draggingId.value = id
+}
+function onDragEnd() {
+  draggingId.value = null
+  dragOverGroup.value = null
+}
+function onDragOver(sectionKey: string) {
+  dragOverGroup.value = sectionKey
+}
+function onDragLeave(sectionKey: string) {
+  if (dragOverGroup.value === sectionKey) dragOverGroup.value = null
+}
+async function onDrop(groupValue: string) {
+  const id = draggingId.value
+  dragOverGroup.value = null
+  draggingId.value = null
+  if (!id) return
+  const link = links.value.find(l => l.id === id)
+  if (!link) return
+  const current = (link.group || '').trim()
+  if (current === (groupValue || '').trim()) return
+  await setLinkGroup(id, groupValue)
+}
+
+/* Group modal */
+const groupModalOpen = ref(false)
+const groupModalMode = ref<'create' | 'edit'>('create')
+const groupSaving = ref(false)
+const groupForm = reactive({
+  originalName: '',
+  name: '',
+  selectedIds: [] as string[],
+  preselectLinkId: '' as string | ''
+})
+
+function openGroupModal(existingName?: string, preselectLinkId?: string) {
+  groupModalMode.value = existingName ? 'edit' : 'create'
+  groupForm.originalName = existingName || ''
+  groupForm.name = existingName || ''
+  groupForm.preselectLinkId = preselectLinkId || ''
+  const selected = new Set<string>()
+  if (existingName) {
+    for (const l of links.value) {
+      if ((l.group || '').trim() === existingName) selected.add(l.id)
+    }
+  }
+  if (preselectLinkId) selected.add(preselectLinkId)
+  groupForm.selectedIds = Array.from(selected)
+  groupModalOpen.value = true
+}
+
+function toggleGroupLink(id: string, checked: boolean) {
+  const set = new Set(groupForm.selectedIds)
+  if (checked) set.add(id)
+  else set.delete(id)
+  groupForm.selectedIds = Array.from(set)
+}
+
+async function saveGroup() {
+  const name = groupForm.name.trim()
+  if (!name) {
+    useToast().add({ title: 'Group name is required', color: 'error' })
+    return
+  }
+  // Prevent accidental collision with the reserved "no group" label by allowing it? Better allow any name; UI uses key.
+  groupSaving.value = true
+  try {
+    const selected = new Set(groupForm.selectedIds)
+    const original = groupForm.originalName.trim()
+    const updates: Promise<any>[] = []
+
+    for (const link of links.value) {
+      const current = (link.group || '').trim()
+      const shouldBeIn = selected.has(link.id)
+      if (shouldBeIn && current !== name) {
+        updates.push(pb.collection('links').update(link.id, { group: name }))
+      } else if (!shouldBeIn && original && current === original && name === original) {
+        // unchecked from existing group during edit (same name) => remove from group
+        updates.push(pb.collection('links').update(link.id, { group: '' }))
+      } else if (!shouldBeIn && original && current === original && name !== original) {
+        // renaming group: unchecked items are removed from the group
+        updates.push(pb.collection('links').update(link.id, { group: '' }))
+      }
+    }
+
+    // If renaming, also move any selected items that were in old group (handled above) and any remaining old-group items that stayed checked.
+    // Also handle case where group renamed but some links not in selected set still had old name (they were removed above) - OK.
+
+    await Promise.all(updates)
+    await fetchLinks()
+    useToast().add({ title: groupModalMode.value === 'create' ? 'Group created' : 'Group updated', color: 'success' })
+    groupModalOpen.value = false
+  } catch (error) {
+    useToast().add({ title: 'Could not save group', description: String(error), color: 'error' })
+  } finally {
+    groupSaving.value = false
+  }
+}
+
+async function deleteGroup(name: string) {
+  const target = (name || '').trim()
+  if (!target) return
+  if (!confirm(`Delete group "${target}"? Links will be kept and moved to "No group".`)) return
+  groupSaving.value = true
+  try {
+    const updates = links.value
+      .filter(l => (l.group || '').trim() === target)
+      .map(l => pb.collection('links').update(l.id, { group: '' }))
+    await Promise.all(updates)
+    await fetchLinks()
+    useToast().add({ title: 'Group deleted', color: 'success' })
+    groupModalOpen.value = false
+  } catch (error) {
+    useToast().add({ title: 'Could not delete group', description: String(error), color: 'error' })
+  } finally {
+    groupSaving.value = false
+  }
 }
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
