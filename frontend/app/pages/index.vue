@@ -10,6 +10,22 @@
         <UButton
           variant="ghost"
           class="text-white/90 hover:bg-white/10 hover:text-white"
+          icon="i-lucide-import"
+          aria-label="Import SSH config"
+          @click="sshConfigInputRef?.click()"
+        >
+          <span class="hidden sm:inline">Import SSH</span>
+        </UButton>
+        <input
+          ref="sshConfigInputRef"
+          type="file"
+          class="hidden"
+          aria-label="SSH config file"
+          @change="onSshConfigFile"
+        />
+        <UButton
+          variant="ghost"
+          class="text-white/90 hover:bg-white/10 hover:text-white"
           icon="i-lucide-folder-plus"
           aria-label="New group"
           @click="openGroupModal()"
@@ -407,6 +423,66 @@
       </template>
     </UModal>
 
+    <UModal v-model:open="importOpen" title="Import SSH config">
+      <template #body>
+        <div class="space-y-4">
+          <p class="text-sm text-muted">
+            Review the hosts parsed from <span class="font-medium text-default">{{ importFileName || 'your config file' }}</span>.
+            The file is read locally in your browser — only the links below are sent to Archie.
+            Tip: in the file picker, press <kbd class="rounded border border-default bg-elevated px-1 text-[11px]">Ctrl+H</kbd> to show hidden files such as <code>~/.ssh/config</code>.
+          </p>
+
+          <div v-if="importErrors.length" class="rounded-lg border border-error/40 bg-error/10 p-3">
+            <p class="text-sm font-medium text-error">Errors — nothing will be imported until these are fixed in the config file:</p>
+            <ul class="mt-1 max-h-40 list-disc space-y-1 overflow-auto pl-5 text-xs text-error">
+              <li v-for="(problem, idx) in importErrors" :key="`err-${idx}`">{{ problem.message }}</li>
+            </ul>
+          </div>
+
+          <div v-if="importFailures.length" class="rounded-lg border border-error/40 bg-error/10 p-3">
+            <p class="text-sm font-medium text-error">These links could not be created:</p>
+            <ul class="mt-1 max-h-40 list-disc space-y-1 overflow-auto pl-5 text-xs text-error">
+              <li v-for="(failure, idx) in importFailures" :key="`fail-${idx}`">
+                {{ failure.title }}: <span class="break-all">{{ failure.message }}</span>
+              </li>
+            </ul>
+          </div>
+
+          <div v-if="importEntries.length" class="max-h-64 space-y-1 overflow-auto rounded-lg border border-default p-3">
+            <div
+              v-for="entry in importEntries"
+              :key="`${entry.alias}-${entry.url}`"
+              class="flex items-center gap-2 px-1 py-0.5"
+            >
+              <UIcon name="i-lucide-terminal" class="size-4 shrink-0 text-muted" />
+              <span class="truncate text-sm font-medium">{{ entry.title }}</span>
+              <span class="truncate text-xs text-muted">{{ entry.url }}</span>
+            </div>
+          </div>
+          <p v-else-if="!importErrors.length" class="text-sm text-muted">No importable hosts were found in this file.</p>
+
+          <div v-if="importSkipped.length" class="rounded-lg border border-default bg-elevated/50 p-3">
+            <p class="text-sm font-medium">Skipped</p>
+            <ul class="mt-1 max-h-40 list-disc space-y-1 overflow-auto pl-5 text-xs text-muted">
+              <li v-for="(problem, idx) in importSkipped" :key="`skip-${idx}`">{{ problem.message }}</li>
+            </ul>
+          </div>
+
+          <div class="flex justify-end gap-2 pt-2">
+            <UButton type="button" variant="ghost" color="neutral" label="Cancel" :disabled="importingSsh" @click="importOpen = false" />
+            <UButton
+              type="button"
+              :label="`Import ${importEntries.length} ${importEntries.length === 1 ? 'link' : 'links'}`"
+              icon="i-lucide-import"
+              :loading="importingSsh"
+              :disabled="!!importErrors.length || !importEntries.length"
+              @click="importSshLinks"
+            />
+          </div>
+        </div>
+      </template>
+    </UModal>
+
     <LinkSearch v-model:open="searchOpen" :links="links" @open-link="openLink" />
 
     <UModal v-model:open="groupModalOpen" :title="groupModalMode === 'create' ? 'New group' : 'Edit group'">
@@ -463,6 +539,8 @@ import * as z from 'zod'
 import type { FormSubmitEvent, DropdownMenuItem } from '@nuxt/ui'
 import type { LinksRecord } from '@@/types/pocketbase'
 import { isSshLink, isValidSshAddress, normalizeLinkUrl } from '~/utils/links'
+import { parseSshConfig } from '~/utils/sshConfig'
+import type { SshConfigEntry, SshConfigProblem } from '~/utils/sshConfig'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -470,11 +548,21 @@ type GroupDisplayMode = 'all' | 'pages' | 'tabs'
 
 const { pb, user } = usePocketbase()
 const { signOut } = useAuth()
-const { links, loading, groups, fetchLinks, createLink, updateLink, deleteLink, setLinkGroup } = useLinks()
+const { links, loading, groups, fetchLinks, createLink, createLinks, updateLink, deleteLink, setLinkGroup } = useLinks()
 
 const search = ref('')
 const searchOpen = ref(false)
 const searchTriggerRef = ref<HTMLButtonElement | null>(null)
+const sshConfigInputRef = ref<HTMLInputElement | null>(null)
+const importOpen = ref(false)
+const importingSsh = ref(false)
+const importFileName = ref('')
+const importEntries = ref<SshConfigEntry[]>([])
+const importProblems = ref<SshConfigProblem[]>([])
+const importFailures = ref<Array<{ title: string; message: string }>>([])
+const MAX_SSH_CONFIG_BYTES = 512 * 1024
+const importErrors = computed(() => importProblems.value.filter((p) => p.kind === 'error'))
+const importSkipped = computed(() => importProblems.value.filter((p) => p.kind === 'skipped'))
 const formOpen = ref(false)
 const editing = ref<string | null>(null)
 const saving = ref(false)
@@ -892,6 +980,104 @@ async function save(event: FormSubmitEvent<z.output<typeof linkSchema>>) {
   }
   saving.value = false
   formOpen.value = false
+}
+
+function canonicalSshKey(url: string): string | null {
+  try {
+    const parsed = new URL(normalizeLinkUrl(url, 'ssh'))
+    return `${parsed.username}@${parsed.hostname.toLowerCase()}:${parsed.port || ''}`
+  } catch {
+    return null
+  }
+}
+
+async function onSshConfigFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  // Allow picking the same file again later.
+  input.value = ''
+  if (!file) return
+
+  if (file.size > MAX_SSH_CONFIG_BYTES) {
+    useToast().add({
+      title: 'SSH config file is too large',
+      description: `"${file.name}" is larger than 512 KB, so nothing was imported.`,
+      color: 'error'
+    })
+    return
+  }
+
+  let text: string
+  try {
+    text = await file.text()
+  } catch (error) {
+    useToast().add({ title: 'Could not read SSH config file', description: String(error), color: 'error' })
+    return
+  }
+
+  const parsed = parseSshConfig(text)
+  const existingKeys = new Set(
+    links.value
+      .filter((l) => isSshLink(l))
+      .map((l) => canonicalSshKey(l.url))
+      .filter((key): key is string => !!key)
+  )
+
+  const entries: SshConfigEntry[] = []
+  const problems: SshConfigProblem[] = [...parsed.problems]
+  for (const entry of parsed.entries) {
+    const key = canonicalSshKey(entry.url)
+    if (key && existingKeys.has(key)) {
+      problems.push({
+        kind: 'skipped',
+        message: `"${entry.alias}" (${entry.url}) already exists in Archie — skipped`
+      })
+    } else {
+      entries.push(entry)
+    }
+  }
+
+  importFileName.value = file.name
+  importEntries.value = entries
+  importProblems.value = problems
+  importFailures.value = []
+  importOpen.value = true
+}
+
+async function importSshLinks() {
+  if (importErrors.value.length || !importEntries.value.length) return
+  importingSsh.value = true
+  const result = await createLinks(
+    importEntries.value.map((entry) => ({
+      title: entry.title,
+      url: entry.url,
+      type: 'ssh',
+      monitor_enabled: false
+    }))
+  )
+  importingSsh.value = false
+
+  if (result.failures.length) {
+    importFailures.value = result.failures
+    // Keep only the failed entries so they can be retried; created links
+    // have already been refreshed into the list behind the modal.
+    const failedUrls = new Set(result.failures.map((f) => f.url))
+    importEntries.value = importEntries.value.filter((entry) => failedUrls.has(entry.url))
+    useToast().add({
+      title: result.created
+        ? `Imported ${result.created} SSH ${result.created === 1 ? 'link' : 'links'}, ${result.failures.length} failed`
+        : 'SSH import failed',
+      description: result.failures.map((f) => `${f.title}: ${f.message}`).join('\n'),
+      color: 'error'
+    })
+    return
+  }
+
+  importOpen.value = false
+  useToast().add({
+    title: `Imported ${result.created} SSH ${result.created === 1 ? 'link' : 'links'}`,
+    color: 'success'
+  })
 }
 
 async function remove(link: LinksRecord) {

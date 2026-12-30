@@ -61,6 +61,36 @@ export const useLinks = () => {
     }
   }
 
+  /**
+   * Create many links without per-item toasts or refetches.
+   * Returns how many were created and which ones failed (and why), so a
+   * partial failure can be reported accurately instead of as success.
+   */
+  const createLinks = async (
+    items: Array<
+      Pick<LinksRecord, 'title' | 'url'> &
+        Partial<Pick<LinksRecord, 'icon' | 'type' | 'monitor_enabled' | 'order' | 'group'>>
+    >
+  ): Promise<{ created: number; failures: Array<{ title: string; url: string; message: string }> }> => {
+    const failures: Array<{ title: string; url: string; message: string }> = []
+    let created = 0
+    for (const data of items) {
+      try {
+        const payload = { ...data }
+        if (isSshLink(payload)) payload.monitor_enabled = false
+        await pb.collection('links').create({
+          ...payload,
+          user: user.value?.id
+        })
+        created++
+      } catch (error) {
+        failures.push({ title: data.title, url: data.url, message: String(error) })
+      }
+    }
+    if (created) await fetchLinks()
+    return { created, failures }
+  }
+
   const updateLink = async (
     id: string,
     data: Partial<
@@ -124,6 +154,7 @@ export const useLinks = () => {
     groups,
     fetchLinks,
     createLink,
+    createLinks,
     updateLink,
     deleteLink,
     setLinkGroup
