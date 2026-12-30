@@ -1,4 +1,5 @@
 import type { LinksRecord } from '@@/types/pocketbase'
+import { isSshLink } from '~/utils/links'
 
 const NO_GROUP = ''
 
@@ -38,11 +39,13 @@ export const useLinks = () => {
 
   const createLink = async (
     data: Pick<LinksRecord, 'title' | 'url'> &
-      Partial<Pick<LinksRecord, 'icon' | 'monitor_enabled' | 'order' | 'group'>>
+      Partial<Pick<LinksRecord, 'icon' | 'type' | 'monitor_enabled' | 'order' | 'group'>>
   ) => {
     try {
+      const payload = { ...data }
+      if (isSshLink(payload)) payload.monitor_enabled = false
       const record = await pb.collection('links').create({
-        ...data,
+        ...payload,
         user: user.value?.id
       })
       await fetchLinks()
@@ -58,18 +61,58 @@ export const useLinks = () => {
     }
   }
 
+  /**
+   * Create many links without per-item toasts or refetches.
+   * Returns how many were created and which ones failed (and why), so a
+   * partial failure can be reported accurately instead of as success.
+   */
+  const createLinks = async (
+    items: Array<
+      Pick<LinksRecord, 'title' | 'url'> &
+        Partial<Pick<LinksRecord, 'icon' | 'type' | 'monitor_enabled' | 'order' | 'group'>>
+    >
+  ): Promise<{ created: number; failures: Array<{ title: string; url: string; message: string }> }> => {
+    const failures: Array<{ title: string; url: string; message: string }> = []
+    let created = 0
+    for (const data of items) {
+      try {
+        const payload = { ...data }
+        if (isSshLink(payload)) payload.monitor_enabled = false
+        await pb.collection('links').create({
+          ...payload,
+          user: user.value?.id
+        })
+        created++
+      } catch (error) {
+        failures.push({ title: data.title, url: data.url, message: String(error) })
+      }
+    }
+    if (created) await fetchLinks()
+    return { created, failures }
+  }
+
   const updateLink = async (
     id: string,
     data: Partial<
       Pick<
         LinksRecord,
-        'title' | 'url' | 'icon' | 'monitor_enabled' | 'is_up' | 'order' | 'group'
+        'title' | 'url' | 'icon' | 'type' | 'monitor_enabled' | 'is_up' | 'order' | 'group'
       >
     >,
     options?: { silent?: boolean; toastTitle?: string }
   ) => {
     try {
-      const record = await pb.collection('links').update(id, data)
+      const payload = { ...data }
+      const existing = links.value.find((l) => l.id === id)
+      if (
+        isSshLink({
+          type: payload.type ?? existing?.type,
+          url: payload.url ?? existing?.url
+        })
+      ) {
+        payload.monitor_enabled = false
+      }
+      const record = await pb.collection('links').update(id, payload)
       await fetchLinks()
       if (!options?.silent) {
         toast.add({ title: options?.toastTitle || 'Link updated', color: 'success' })
@@ -111,6 +154,7 @@ export const useLinks = () => {
     groups,
     fetchLinks,
     createLink,
+    createLinks,
     updateLink,
     deleteLink,
     setLinkGroup

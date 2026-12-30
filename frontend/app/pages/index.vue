@@ -10,6 +10,22 @@
         <UButton
           variant="ghost"
           class="text-white/90 hover:bg-white/10 hover:text-white"
+          icon="i-lucide-import"
+          aria-label="Import SSH config"
+          @click="sshConfigInputRef?.click()"
+        >
+          <span class="hidden sm:inline">Import SSH</span>
+        </UButton>
+        <input
+          ref="sshConfigInputRef"
+          type="file"
+          class="hidden"
+          aria-label="SSH config file"
+          @change="onSshConfigFile"
+        />
+        <UButton
+          variant="ghost"
+          class="text-white/90 hover:bg-white/10 hover:text-white"
           icon="i-lucide-folder-plus"
           aria-label="New group"
           @click="openGroupModal()"
@@ -130,7 +146,7 @@
           :monitor-glow-class="monitorGlowClass(link)"
           :menu-items="linkMenuItems(link)"
           :draggable="false"
-          @open="openLink(link)"
+          @open="openLink(link, $event)"
           @preview-error="onPreviewError(link.id)"
           @favicon-error="onFaviconError(link.id)"
         />
@@ -186,7 +202,7 @@
               :monitor-glow-class="monitorGlowClass(link)"
               :menu-items="linkMenuItems(link)"
               :draggable="true"
-              @open="openLink(link)"
+              @open="openLink(link, $event)"
               @preview-error="onPreviewError(link.id)"
               @favicon-error="onFaviconError(link.id)"
               @dragstart="onDragStart(link.id)"
@@ -249,7 +265,7 @@
               :monitor-glow-class="monitorGlowClass(link)"
               :menu-items="linkMenuItems(link)"
               :draggable="false"
-              @open="openLink(link)"
+              @open="openLink(link, $event)"
               @preview-error="onPreviewError(link.id)"
               @favicon-error="onFaviconError(link.id)"
             />
@@ -286,7 +302,7 @@
                 :monitor-glow-class="monitorGlowClass(link)"
                 :menu-items="linkMenuItems(link)"
                 :draggable="false"
-                @open="openLink(link)"
+                @open="openLink(link, $event)"
                 @preview-error="onPreviewError(link.id)"
                 @favicon-error="onFaviconError(link.id)"
               />
@@ -354,8 +370,23 @@
           <UFormField label="Title" name="title">
             <UInput v-model="form.title" placeholder="My website" class="w-full" />
           </UFormField>
-          <UFormField label="URL" name="url">
-            <UInput v-model="form.url" placeholder="https://example.com" class="w-full" />
+          <UFormField label="Link type" name="type">
+            <USelect
+              v-model="form.type"
+              :items="linkTypeItems"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            :label="form.type === 'ssh' ? 'SSH address' : 'URL'"
+            name="url"
+            :hint="form.type === 'ssh' ? 'Opens in your terminal app via the ssh:// protocol. No preview or monitoring for SSH links.' : undefined"
+          >
+            <UInput
+              v-model="form.url"
+              :placeholder="form.type === 'ssh' ? 'ssh://user@server.example.com' : 'https://example.com'"
+              class="w-full"
+            />
           </UFormField>
           <UFormField label="Group" name="group">
             <div class="space-y-2">
@@ -372,18 +403,83 @@
               />
             </div>
           </UFormField>
-          <div class="flex items-center justify-between rounded-lg border border-default p-3">
+          <div
+            class="flex items-center justify-between rounded-lg border border-default p-3"
+            :class="form.type === 'ssh' ? 'opacity-60' : ''"
+          >
             <div>
               <p class="text-sm font-medium">Monitor this link</p>
-              <p class="text-muted text-xs">Check every 2 minutes and show its status.</p>
+              <p class="text-muted text-xs">
+                {{ form.type === 'ssh' ? 'SSH links cannot be monitored.' : 'Check every 2 minutes and show its status.' }}
+              </p>
             </div>
-            <USwitch v-model="form.monitor_enabled" />
+            <USwitch v-model="form.monitor_enabled" :disabled="form.type === 'ssh'" />
           </div>
           <div class="flex justify-end gap-2 pt-2">
             <UButton type="button" variant="ghost" color="neutral" label="Cancel" @click="formOpen = false" />
             <UButton type="submit" :label="editing ? 'Save' : 'Add link'" :loading="saving" />
           </div>
         </UForm>
+      </template>
+    </UModal>
+
+    <UModal v-model:open="importOpen" title="Import SSH config">
+      <template #body>
+        <div class="space-y-4">
+          <p class="text-sm text-muted">
+            Review the hosts parsed from <span class="font-medium text-default">{{ importFileName || 'your config file' }}</span>.
+            The file is read locally in your browser — only the links below are sent to Archie.
+            Tip: in the file picker, press <kbd class="rounded border border-default bg-elevated px-1 text-[11px]">Ctrl+H</kbd> to show hidden files such as <code>~/.ssh/config</code>.
+          </p>
+
+          <div v-if="importErrors.length" class="rounded-lg border border-error/40 bg-error/10 p-3">
+            <p class="text-sm font-medium text-error">Errors — nothing will be imported until these are fixed in the config file:</p>
+            <ul class="mt-1 max-h-40 list-disc space-y-1 overflow-auto pl-5 text-xs text-error">
+              <li v-for="(problem, idx) in importErrors" :key="`err-${idx}`">{{ problem.message }}</li>
+            </ul>
+          </div>
+
+          <div v-if="importFailures.length" class="rounded-lg border border-error/40 bg-error/10 p-3">
+            <p class="text-sm font-medium text-error">These links could not be created:</p>
+            <ul class="mt-1 max-h-40 list-disc space-y-1 overflow-auto pl-5 text-xs text-error">
+              <li v-for="(failure, idx) in importFailures" :key="`fail-${idx}`">
+                {{ failure.title }}: <span class="break-all">{{ failure.message }}</span>
+              </li>
+            </ul>
+          </div>
+
+          <div v-if="importEntries.length" class="max-h-64 space-y-1 overflow-auto rounded-lg border border-default p-3">
+            <div
+              v-for="entry in importEntries"
+              :key="`${entry.alias}-${entry.url}`"
+              class="flex items-center gap-2 px-1 py-0.5"
+            >
+              <UIcon name="i-lucide-terminal" class="size-4 shrink-0 text-muted" />
+              <span class="truncate text-sm font-medium">{{ entry.title }}</span>
+              <span class="truncate text-xs text-muted">{{ entry.url }}</span>
+            </div>
+          </div>
+          <p v-else-if="!importErrors.length" class="text-sm text-muted">No importable hosts were found in this file.</p>
+
+          <div v-if="importSkipped.length" class="rounded-lg border border-default bg-elevated/50 p-3">
+            <p class="text-sm font-medium">Skipped</p>
+            <ul class="mt-1 max-h-40 list-disc space-y-1 overflow-auto pl-5 text-xs text-muted">
+              <li v-for="(problem, idx) in importSkipped" :key="`skip-${idx}`">{{ problem.message }}</li>
+            </ul>
+          </div>
+
+          <div class="flex justify-end gap-2 pt-2">
+            <UButton type="button" variant="ghost" color="neutral" label="Cancel" :disabled="importingSsh" @click="importOpen = false" />
+            <UButton
+              type="button"
+              :label="`Import ${importEntries.length} ${importEntries.length === 1 ? 'link' : 'links'}`"
+              icon="i-lucide-import"
+              :loading="importingSsh"
+              :disabled="!!importErrors.length || !importEntries.length"
+              @click="importSshLinks"
+            />
+          </div>
+        </div>
       </template>
     </UModal>
 
@@ -442,6 +538,9 @@
 import * as z from 'zod'
 import type { FormSubmitEvent, DropdownMenuItem } from '@nuxt/ui'
 import type { LinksRecord } from '@@/types/pocketbase'
+import { isSshLink, isValidSshAddress, normalizeLinkUrl } from '~/utils/links'
+import { parseSshConfig } from '~/utils/sshConfig'
+import type { SshConfigEntry, SshConfigProblem } from '~/utils/sshConfig'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -449,11 +548,21 @@ type GroupDisplayMode = 'all' | 'pages' | 'tabs'
 
 const { pb, user } = usePocketbase()
 const { signOut } = useAuth()
-const { links, loading, groups, fetchLinks, createLink, updateLink, deleteLink, setLinkGroup } = useLinks()
+const { links, loading, groups, fetchLinks, createLink, createLinks, updateLink, deleteLink, setLinkGroup } = useLinks()
 
 const search = ref('')
 const searchOpen = ref(false)
 const searchTriggerRef = ref<HTMLButtonElement | null>(null)
+const sshConfigInputRef = ref<HTMLInputElement | null>(null)
+const importOpen = ref(false)
+const importingSsh = ref(false)
+const importFileName = ref('')
+const importEntries = ref<SshConfigEntry[]>([])
+const importProblems = ref<SshConfigProblem[]>([])
+const importFailures = ref<Array<{ title: string; message: string }>>([])
+const MAX_SSH_CONFIG_BYTES = 512 * 1024
+const importErrors = computed(() => importProblems.value.filter((p) => p.kind === 'error'))
+const importSkipped = computed(() => importProblems.value.filter((p) => p.kind === 'skipped'))
 const formOpen = ref(false)
 const editing = ref<string | null>(null)
 const saving = ref(false)
@@ -466,17 +575,48 @@ const monitorFilter = ref<MonitorFilter>('all')
 const GROUP_MODE_KEY = 'archie:group-display-mode:v1'
 const groupDisplayMode = ref<GroupDisplayMode>('all')
 
+// Reka SelectItem values cannot be empty strings, so "no group" uses a sentinel in the form.
+const NO_GROUP_VALUE = '__no_group__'
+
 const form = reactive({
   title: '',
   url: '',
+  type: 'web',
   monitor_enabled: false,
-  group: '',
+  group: NO_GROUP_VALUE,
   newGroupName: ''
 })
 
+const linkTypeItems = [
+  { label: 'Website', value: 'web' },
+  { label: 'SSH', value: 'ssh' }
+]
+
+// Switching to SSH turns monitoring off; SSH links cannot be monitored.
+watch(
+  () => form.type,
+  (type) => {
+    if (type === 'ssh') form.monitor_enabled = false
+  }
+)
+
 const linkSchema = z.object({
   title: z.string().min(1, 'Title is required'),
-  url: z.url('Enter a valid URL')
+  url: z
+    .string()
+    .min(1, 'URL is required')
+    .superRefine((val, ctx) => {
+      if (form.type === 'ssh') {
+        if (!isValidSshAddress(val)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'Enter a valid SSH address, e.g. ssh://user@server.example.com'
+          })
+        }
+      } else if (!z.url('Enter a valid URL').safeParse(val).success) {
+        ctx.addIssue({ code: 'custom', message: 'Enter a valid URL' })
+      }
+    })
 })
 
 onMounted(() => {
@@ -502,18 +642,20 @@ const normalizedGroups = computed(() => groups.value.filter(Boolean))
 
 const groupSelectItems = computed(() => {
   const items: Array<{ label: string; value: string }> = [
-    { label: 'No group', value: '' },
+    { label: 'No group', value: NO_GROUP_VALUE },
     ...normalizedGroups.value.map((g) => ({ label: g, value: g })),
     { label: '+ Create new group…', value: '__new__' }
   ]
   // When editing, keep current custom group visible if it somehow isn't in list
-  if (form.group && form.group !== '__new__' && !items.some(i => i.value === form.group)) {
+  if (form.group && form.group !== '__new__' && form.group !== NO_GROUP_VALUE && !items.some(i => i.value === form.group)) {
     items.splice(items.length - 1, 0, { label: form.group, value: form.group })
   }
   return items
 })
 
-const monitoredLinks = computed(() => links.value.filter((l) => l.monitor_enabled))
+const monitoredLinks = computed(() =>
+  links.value.filter((l) => l.monitor_enabled && !isSshLink(l))
+)
 const monitorUpCount = computed(() => monitoredLinks.value.filter((l) => !!l.last_checked && !!l.is_up).length)
 const monitorDownCount = computed(() => monitoredLinks.value.filter((l) => !!l.last_checked && !l.is_up).length)
 const monitorUnknownCount = computed(() => monitoredLinks.value.filter((l) => !l.last_checked).length)
@@ -533,15 +675,16 @@ watch(monitoredLinks, (list) => {
 })
 
 function matchesMonitorFilter(link: LinksRecord) {
+  const monitored = !!link.monitor_enabled && !isSshLink(link)
   switch (monitorFilter.value) {
     case 'up':
-      return !!link.monitor_enabled && !!link.last_checked && !!link.is_up
+      return monitored && !!link.last_checked && !!link.is_up
     case 'down':
-      return !!link.monitor_enabled && !!link.last_checked && !link.is_up
+      return monitored && !!link.last_checked && !link.is_up
     case 'pending':
-      return !!link.monitor_enabled && !link.last_checked
+      return monitored && !link.last_checked
     case 'unmonitored':
-      return !link.monitor_enabled
+      return !monitored
     default:
       return true
   }
@@ -669,17 +812,27 @@ function linkMenuItems(link: LinksRecord): DropdownMenuItem[][] {
     { label: 'New group…', icon: 'i-lucide-plus', onSelect: () => openGroupModal(undefined, link.id) }
   ]
 
+  const ssh = isSshLink(link)
+
   const items: DropdownMenuItem[][] = [
     [
-      { label: 'Open link', icon: 'i-lucide-external-link', onSelect: () => openLink(link) },
+      {
+        label: ssh ? 'Open in terminal' : 'Open link',
+        icon: ssh ? 'i-lucide-terminal' : 'i-lucide-external-link',
+        onSelect: () => openLink(link)
+      },
       { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openEdit(link) },
       { label: 'Move to group', icon: 'i-lucide-folder-input', children: [groupItems] },
-      {
-        label: link.monitor_enabled ? 'Stop monitoring' : 'Monitor',
-        icon: 'i-lucide-activity',
-        onSelect: () =>
-          updateLink(link.id, { monitor_enabled: !link.monitor_enabled })
-      }
+      ...(ssh
+        ? []
+        : [
+            {
+              label: link.monitor_enabled ? 'Stop monitoring' : 'Monitor',
+              icon: 'i-lucide-activity',
+              onSelect: () =>
+                updateLink(link.id, { monitor_enabled: !link.monitor_enabled })
+            } as DropdownMenuItem
+          ])
     ]
   ]
 
@@ -695,8 +848,7 @@ function linkMenuItems(link: LinksRecord): DropdownMenuItem[][] {
 }
 
 function normalizeUrl(url: string) {
-  if (!/^https?:\/\//i.test(url)) return `https://${url}`
-  return url
+  return normalizeLinkUrl(url)
 }
 
 function hostname(url: string) {
@@ -713,6 +865,7 @@ function glyph(link: LinksRecord) {
 }
 
 function faviconUrl(link: LinksRecord) {
+  if (isSshLink(link)) return null
   if (link.icon || brokenFavicons[link.id]) return null
   try {
     return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(hostname(link.url))}&sz=128`
@@ -722,6 +875,8 @@ function faviconUrl(link: LinksRecord) {
 }
 
 function previewUrl(link: LinksRecord) {
+  // No screenshot can be taken of an SSH target; the card shows a terminal icon instead.
+  if (isSshLink(link)) return null
   if (brokenPreviews[link.id]) return null
   const url = normalizeUrl(link.url)
   return `https://image.thum.io/get/width/480/noanimate/${url}`
@@ -732,13 +887,13 @@ function onPreviewError(id: string) {
 }
 
 function monitorTitle(link: LinksRecord) {
-  if (!link.monitor_enabled) return ''
+  if (!link.monitor_enabled || isSshLink(link)) return ''
   if (!link.last_checked) return 'Monitoring enabled — not checked yet'
   return link.is_up ? 'Up' : 'Down'
 }
 
 function monitorPulsing(link: LinksRecord) {
-  return link.monitor_enabled && !!link.last_checked
+  return link.monitor_enabled && !isSshLink(link) && !!link.last_checked
 }
 
 function monitorDotClass(link: LinksRecord) {
@@ -759,7 +914,21 @@ function onFaviconError(id: string) {
   brokenFavicons[id] = true
 }
 
-function openLink(link: LinksRecord) {
+function openLink(link: LinksRecord, event?: MouseEvent) {
+  if (isSshLink(link)) {
+    // Hand the ssh:// URL to the OS protocol handler (terminal app), which
+    // prompts the user. Use a throwaway anchor so card clicks (where we
+    // prevent the card anchor's own navigation) and menu/search opens all
+    // go through exactly one prompt.
+    event?.preventDefault()
+    const anchor = document.createElement('a')
+    anchor.href = normalizeLinkUrl(link.url, 'ssh')
+    anchor.rel = 'noopener noreferrer'
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    return
+  }
   window.open(normalizeUrl(link.url), '_blank', 'noopener,noreferrer')
 }
 
@@ -767,29 +936,41 @@ function openCreate() {
   editing.value = null
   form.title = ''
   form.url = ''
+  form.type = 'web'
   form.monitor_enabled = false
-  form.group = ''
+  form.group = NO_GROUP_VALUE
   form.newGroupName = ''
   formOpen.value = true
 }
 
 function openEdit(link: LinksRecord) {
+  const ssh = isSshLink(link)
   editing.value = link.id
   form.title = link.title
   form.url = link.url
-  form.monitor_enabled = link.monitor_enabled
-  form.group = (link.group || '').trim()
+  form.type = ssh ? 'ssh' : 'web'
+  form.monitor_enabled = ssh ? false : link.monitor_enabled
+  form.group = (link.group || '').trim() || NO_GROUP_VALUE
   form.newGroupName = ''
   formOpen.value = true
 }
 
 async function save(event: FormSubmitEvent<z.output<typeof linkSchema>>) {
   saving.value = true
-  const groupName = form.group === '__new__' ? form.newGroupName.trim() : (form.group || '').trim()
+  const groupName =
+    form.group === '__new__'
+      ? form.newGroupName.trim()
+      : form.group === NO_GROUP_VALUE
+        ? ''
+        : (form.group || '').trim()
+  const url = normalizeLinkUrl(event.data.url.trim(), form.type)
+  // An ssh:// address is an SSH link even if pasted into the website form.
+  const type = isSshLink({ type: form.type, url }) ? 'ssh' : 'web'
   const payload = {
     title: event.data.title.trim(),
-    url: normalizeUrl(event.data.url.trim()),
-    monitor_enabled: form.monitor_enabled,
+    url,
+    type,
+    monitor_enabled: type === 'ssh' ? false : form.monitor_enabled,
     group: groupName
   }
   if (editing.value) {
@@ -799,6 +980,104 @@ async function save(event: FormSubmitEvent<z.output<typeof linkSchema>>) {
   }
   saving.value = false
   formOpen.value = false
+}
+
+function canonicalSshKey(url: string): string | null {
+  try {
+    const parsed = new URL(normalizeLinkUrl(url, 'ssh'))
+    return `${parsed.username}@${parsed.hostname.toLowerCase()}:${parsed.port || ''}`
+  } catch {
+    return null
+  }
+}
+
+async function onSshConfigFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  // Allow picking the same file again later.
+  input.value = ''
+  if (!file) return
+
+  if (file.size > MAX_SSH_CONFIG_BYTES) {
+    useToast().add({
+      title: 'SSH config file is too large',
+      description: `"${file.name}" is larger than 512 KB, so nothing was imported.`,
+      color: 'error'
+    })
+    return
+  }
+
+  let text: string
+  try {
+    text = await file.text()
+  } catch (error) {
+    useToast().add({ title: 'Could not read SSH config file', description: String(error), color: 'error' })
+    return
+  }
+
+  const parsed = parseSshConfig(text)
+  const existingKeys = new Set(
+    links.value
+      .filter((l) => isSshLink(l))
+      .map((l) => canonicalSshKey(l.url))
+      .filter((key): key is string => !!key)
+  )
+
+  const entries: SshConfigEntry[] = []
+  const problems: SshConfigProblem[] = [...parsed.problems]
+  for (const entry of parsed.entries) {
+    const key = canonicalSshKey(entry.url)
+    if (key && existingKeys.has(key)) {
+      problems.push({
+        kind: 'skipped',
+        message: `"${entry.alias}" (${entry.url}) already exists in Archie — skipped`
+      })
+    } else {
+      entries.push(entry)
+    }
+  }
+
+  importFileName.value = file.name
+  importEntries.value = entries
+  importProblems.value = problems
+  importFailures.value = []
+  importOpen.value = true
+}
+
+async function importSshLinks() {
+  if (importErrors.value.length || !importEntries.value.length) return
+  importingSsh.value = true
+  const result = await createLinks(
+    importEntries.value.map((entry) => ({
+      title: entry.title,
+      url: entry.url,
+      type: 'ssh',
+      monitor_enabled: false
+    }))
+  )
+  importingSsh.value = false
+
+  if (result.failures.length) {
+    importFailures.value = result.failures
+    // Keep only the failed entries so they can be retried; created links
+    // have already been refreshed into the list behind the modal.
+    const failedUrls = new Set(result.failures.map((f) => f.url))
+    importEntries.value = importEntries.value.filter((entry) => failedUrls.has(entry.url))
+    useToast().add({
+      title: result.created
+        ? `Imported ${result.created} SSH ${result.created === 1 ? 'link' : 'links'}, ${result.failures.length} failed`
+        : 'SSH import failed',
+      description: result.failures.map((f) => `${f.title}: ${f.message}`).join('\n'),
+      color: 'error'
+    })
+    return
+  }
+
+  importOpen.value = false
+  useToast().add({
+    title: `Imported ${result.created} SSH ${result.created === 1 ? 'link' : 'links'}`,
+    color: 'success'
+  })
 }
 
 async function remove(link: LinksRecord) {

@@ -3,6 +3,7 @@ package seed
 import (
 	"fmt"
 	"log"
+	"strings"
 
 	"github.com/pocketbase/pocketbase/core"
 )
@@ -71,6 +72,7 @@ var seedLinks = []seedLink{
 	{"Amazon", "https://www.amazon.com", "Tools", false},
 	{"Down Test Site", "https://offline.example.com", "Tools", true},
 	{"Localhost", "http://localhost:3000", "Tools", false},
+	{"Example SSH Server", "ssh://user@server.example.com", "Tools", false},
 
 	// No group
 	{"Example Domain", "https://example.com", "", true},
@@ -127,6 +129,11 @@ func seedDemoLinks(app core.App, user *core.Record) error {
 		record := core.NewRecord(linksCol)
 		record.Set("title", link.title)
 		record.Set("url", link.url)
+		if strings.HasPrefix(strings.ToLower(link.url), "ssh://") {
+			record.Set("type", "ssh")
+		} else {
+			record.Set("type", "web")
+		}
 		record.Set("group", link.group)
 		record.Set("monitor_enabled", link.monitor)
 		record.Set("order", i+1)

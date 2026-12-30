@@ -95,6 +95,12 @@
                 referrerpolicy="no-referrer"
                 @error="brokenFavicons[link.id] = true"
               />
+              <UIcon
+                v-else-if="isSshLink(link)"
+                name="i-lucide-terminal"
+                class="size-6 text-white"
+                aria-label="SSH link"
+              />
               <span v-else class="text-lg font-bold text-white">{{ glyph(link) }}</span>
             </span>
 
@@ -102,7 +108,7 @@
               <span class="flex items-center gap-2">
                 <span class="truncate text-[15px] font-semibold text-white">{{ link.title }}</span>
                 <span
-                  v-if="link.monitor_enabled"
+                  v-if="link.monitor_enabled && !isSshLink(link)"
                   class="size-2 shrink-0 rounded-full"
                   :class="monitorDotClass(link)"
                   :title="monitorTitle(link)"
@@ -165,6 +171,7 @@
 
 <script setup lang="ts">
 import type { LinksRecord } from '@@/types/pocketbase'
+import { isSshLink, normalizeLinkUrl } from '~/utils/links'
 
 const props = defineProps<{
   links: LinksRecord[]
@@ -334,8 +341,7 @@ function updateCaretGaze() {
 }
 
 function normalizeUrl(url: string) {
-  if (!/^https?:\/\//i.test(url)) return `https://${url}`
-  return url
+  return normalizeLinkUrl(url)
 }
 
 function hostname(url: string) {
@@ -347,6 +353,9 @@ function hostname(url: string) {
 }
 
 function displayUrl(link: LinksRecord) {
+  if (isSshLink(link)) {
+    return normalizeLinkUrl(link.url, 'ssh').replace(/\/$/, '')
+  }
   return normalizeUrl(link.url).replace(/^https?:\/\//i, '').replace(/\/$/, '')
 }
 
@@ -356,7 +365,7 @@ function glyph(link: LinksRecord) {
 }
 
 function showFavicon(link: LinksRecord) {
-  return !link.icon && !brokenFavicons[link.id]
+  return !link.icon && !isSshLink(link) && !brokenFavicons[link.id]
 }
 
 function faviconSrc(link: LinksRecord) {
