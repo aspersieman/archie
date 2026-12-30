@@ -68,12 +68,22 @@
             class="w-full sm:w-44"
             aria-label="Filter by monitor status"
           />
-          <UInput
-            v-model="search"
-            icon="i-lucide-search"
-            placeholder="Find a link…"
-            class="w-full sm:w-64"
-          />
+          <button
+            ref="searchTriggerRef"
+            type="button"
+            class="flex w-full items-center gap-2 rounded-lg border border-white/15 bg-white/[0.06] px-3 py-2 text-left text-sm text-white/50 shadow-sm transition-colors hover:border-white/25 hover:bg-white/10 hover:text-white/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400 sm:w-72"
+            aria-haspopup="dialog"
+            :aria-expanded="searchOpen"
+            aria-label="Search links"
+            @click="searchOpen = true"
+          >
+            <UIcon name="i-lucide-search" class="size-4 shrink-0" />
+            <span class="flex-1">Search links…</span>
+            <span class="hidden items-center gap-1 sm:flex" aria-hidden="true">
+              <kbd class="rounded border border-white/15 bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-white/60">Ctrl</kbd>
+              <kbd class="rounded border border-white/15 bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-white/60">Space</kbd>
+            </span>
+          </button>
         </div>
       </div>
 
@@ -377,6 +387,8 @@
       </template>
     </UModal>
 
+    <LinkSearch v-model:open="searchOpen" :links="links" @open-link="openLink" />
+
     <UModal v-model:open="groupModalOpen" :title="groupModalMode === 'create' ? 'New group' : 'Edit group'">
       <template #body>
         <div class="space-y-4">
@@ -440,6 +452,8 @@ const { signOut } = useAuth()
 const { links, loading, groups, fetchLinks, createLink, updateLink, deleteLink, setLinkGroup } = useLinks()
 
 const search = ref('')
+const searchOpen = ref(false)
+const searchTriggerRef = ref<HTMLButtonElement | null>(null)
 const formOpen = ref(false)
 const editing = ref<string | null>(null)
 const saving = ref(false)
@@ -915,9 +929,30 @@ async function deleteGroup(name: string) {
   }
 }
 
+/* Search launcher shortcut: Ctrl/Cmd+Space toggles the search tool */
+function onSearchShortcut(event: KeyboardEvent) {
+  if (event.code !== 'Space' || (!event.ctrlKey && !event.metaKey)) return
+  if (event.repeat) {
+    event.preventDefault()
+    return
+  }
+  if (searchOpen.value) {
+    event.preventDefault()
+    searchOpen.value = false
+  } else if (!formOpen.value && !groupModalOpen.value) {
+    event.preventDefault()
+    searchOpen.value = true
+  }
+}
+
+watch(searchOpen, (isOpen, wasOpen) => {
+  if (wasOpen && !isOpen) searchTriggerRef.value?.focus()
+})
+
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
 onMounted(() => {
+  document.addEventListener('keydown', onSearchShortcut)
   fetchLinks()
 
   // Poll so backend monitor results (and up -> down transitions) are picked up
@@ -928,6 +963,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onSearchShortcut)
   if (pollTimer) {
     clearInterval(pollTimer)
     pollTimer = null
