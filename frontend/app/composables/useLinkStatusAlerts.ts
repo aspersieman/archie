@@ -1,5 +1,6 @@
 import type { LinksRecord } from '@@/types/pocketbase'
 import { playErrorBeep } from '~/utils/errorBeep'
+import { isSshLink } from '~/utils/links'
 
 const STORAGE_KEY = 'archie:link-statuses:v1'
 
@@ -48,7 +49,7 @@ export const useLinkStatusAlerts = () => {
     let hasNewOutage = false
 
     for (const link of links) {
-      if (!link.monitor_enabled || !link.last_checked) {
+      if (!link.monitor_enabled || isSshLink(link) || !link.last_checked) {
         delete next[link.id]
         continue
       }

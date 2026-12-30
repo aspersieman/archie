@@ -1,9 +1,9 @@
 <template>
   <div class="group relative">
     <a
-      :href="normalizeUrl(link.url)"
-      target="_blank"
-      rel="noopener noreferrer"
+      :href="href"
+      :target="isSsh ? undefined : '_blank'"
+      :rel="isSsh ? undefined : 'noopener noreferrer'"
       class="flex aspect-square w-full flex-col overflow-hidden rounded-2xl border border-neutral-200/80 bg-white text-center shadow-[0_2px_10px_rgba(0,0,0,0.04)] ring-1 ring-neutral-950/5 transition-all duration-200 hover:-translate-y-1 hover:border-neutral-300/80 hover:shadow-lg hover:ring-neutral-950/10 active:scale-[0.97] dark:border-white/10 dark:bg-neutral-900 dark:shadow-none dark:ring-white/5 dark:hover:border-white/20 dark:hover:ring-white/10"
       :draggable="draggable"
       @dragstart="$emit('dragstart', $event)"
@@ -13,7 +13,7 @@
       <!-- Top half: website preview -->
       <div class="relative h-[58%] w-full overflow-hidden bg-neutral-100 dark:bg-neutral-800">
         <img
-          v-if="previewUrl && !brokenPreview"
+          v-if="previewUrl && !brokenPreview && !isSsh"
           :src="previewUrl"
           :alt="`${link.title} preview`"
           class="pointer-events-none h-full w-full object-cover"
@@ -25,8 +25,14 @@
           v-else
           class="flex h-full w-full items-center justify-center bg-gradient-to-br from-neutral-100 via-neutral-50 to-neutral-200 dark:from-neutral-800 dark:via-neutral-900 dark:to-black"
         >
+          <UIcon
+            v-if="isSsh"
+            name="i-lucide-terminal"
+            class="size-10 text-neutral-500 sm:size-12 dark:text-neutral-300"
+            aria-label="SSH link"
+          />
           <img
-            v-if="faviconUrl"
+            v-else-if="faviconUrl"
             :src="faviconUrl"
             :alt="link.title"
             class="size-10 object-contain opacity-90 sm:size-12"
@@ -40,7 +46,7 @@
           </span>
         </div>
         <span
-          v-if="link.monitor_enabled"
+          v-if="link.monitor_enabled && !isSsh"
           class="absolute top-1.5 right-1.5 flex items-center justify-center"
           :title="monitorTitle"
         >
@@ -91,8 +97,9 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { LinksRecord } from '@@/types/pocketbase'
+import { isSshLink, normalizeLinkUrl } from '~/utils/links'
 
-defineProps<{
+const props = defineProps<{
   link: LinksRecord
   previewUrl: string | null
   faviconUrl: string | null
@@ -115,8 +122,6 @@ defineEmits<{
   (e: 'dragend', event: DragEvent): void
 }>()
 
-function normalizeUrl(url: string) {
-  if (!/^https?:\/\//i.test(url)) return `https://${url}`
-  return url
-}
+const isSsh = computed(() => isSshLink(props.link))
+const href = computed(() => normalizeLinkUrl(props.link.url, props.link.type))
 </script>

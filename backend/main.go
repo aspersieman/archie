@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -75,6 +76,18 @@ func main() {
 		return se.Next()
 	})
 
+	// SSH links open in a terminal via ssh:// and cannot be monitored over
+	// HTTP, so force monitoring off (and sync the type) on every save.
+	normalizeLink := func(e *core.RecordEvent) error {
+		if isSSHLink(e.Record) {
+			e.Record.Set("type", "ssh")
+			e.Record.Set("monitor_enabled", false)
+		}
+		return e.Next()
+	}
+	app.OnRecordCreate("links").BindFunc(normalizeLink)
+	app.OnRecordUpdate("links").BindFunc(normalizeLink)
+
 	// Periodic link monitoring: every 2 minutes
 	app.Cron().Add("check_links", "*/2 * * * *", func() {
 		checkAllMonitoredLinks(app)
@@ -85,6 +98,23 @@ func main() {
 	}
 }
 
+func isSSHLink(record *core.Record) bool {
+	if record.GetString("type") == "ssh" {
+		return true
+	}
+	u, err := url.Parse(strings.TrimSpace(record.GetString("url")))
+	return err == nil && strings.EqualFold(u.Scheme, "ssh")
+}
+
+func isHTTPURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	return scheme == "http" || scheme == "https"
+}
+
 func checkAllMonitoredLinks(app *pocketbase.PocketBase) {
 	links, err := app.FindRecordsByFilter("links", "monitor_enabled = true", "", 200, 0)
 	if err != nil {
@@ -93,6 +123,10 @@ func checkAllMonitoredLinks(app *pocketbase.PocketBase) {
 	}
 	client := &http.Client{Timeout: 8 * time.Second}
 	for _, link := range links {
+		// SSH (and any other non-HTTP) links cannot be checked over HTTP.
+		if isSSHLink(link) || !isHTTPURL(link.GetString("url")) {
+			continue
+		}
 		url := link.GetString("url")
 		isUp := false
 		if url != "" {

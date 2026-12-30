@@ -2,6 +2,8 @@ package routes
 
 import (
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"archie/helpers"
@@ -26,6 +28,9 @@ func CheckLinkNow(e *core.RequestEvent) error {
 		return helpers.JSONUnauthorized(e, "not allowed")
 	}
 	url := link.GetString("url")
+	if link.GetString("type") == "ssh" || !isHTTPURL(url) {
+		return helpers.JSONBadRequest(e, "SSH links cannot be monitored")
+	}
 	isUp := false
 	client := &http.Client{Timeout: 8 * time.Second}
 	req, _ := http.NewRequest("HEAD", url, nil)
@@ -51,4 +56,13 @@ func CheckLinkNow(e *core.RequestEvent) error {
 		"is_up":        isUp,
 		"last_checked": link.GetString("last_checked"),
 	})
+}
+
+func isHTTPURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	return scheme == "http" || scheme == "https"
 }

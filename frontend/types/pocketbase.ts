@@ -14,6 +14,8 @@ export type RecordModel = {
 export interface LinksRecord extends RecordModel {
   title: string
   url: string
+  /** '' (legacy) and 'web' are websites; 'ssh' opens in a terminal via ssh://. */
+  type: string
   icon: string
   monitor_enabled: boolean
   is_up: boolean
